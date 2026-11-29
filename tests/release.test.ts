@@ -2375,7 +2375,10 @@ describe('V10b — the star footer must not squeeze the settings row (layout bug
     )
     const controlsStart = src.indexOf("className: 'dsh-paste-dock-row-controls'")
     const starStart = src.indexOf("className: 'dsh-paste-dock-row-star'")
-    assert.ok(controlsStart >= 0 && starStart > controlsStart, 'the footer comes after the controls')
+    assert.ok(
+      controlsStart >= 0 && starStart > controlsStart,
+      'the footer comes after the controls',
+    )
   })
 })
 
@@ -2389,24 +2392,35 @@ describe('V10c — the UI translation dictionary covers every tr() key', () => {
       for (const m of readSrc(f).matchAll(/tr\('([^']+)'/g)) used.add(m[1]!)
     }
     const enSrc = readSrc('locales/en.ts')
-    const have = new Set([...enSrc.matchAll(/^  '([^']+)'/gm)].map((m) => m[1]!))
+    // Prettier drops quotes around identifier-safe keys and may wrap values —
+    // parse both `'<key>':` and bare `<key>:` forms, ignoring value lines.
+    const have = new Set(
+      [...enSrc.matchAll(/^\s{2}(?:'([^']+)'|([^\s':]+)):/gm)].map((m) => m[1] ?? m[2] ?? ''),
+    )
+    assert.ok(have.size >= 30, 'the dictionary must be parsed, not silently skipped')
     for (const key of used) {
       assert.ok(have.has(key), `tr() key must exist in locales/en.ts: ${key}`)
     }
     // Constants passed to tr() (SIDEBAR_ROW_TEXT / SIDEBAR_HINT_TEXT) too.
-    assert.ok(have.has('未检测到 dsh-better-sidebar —— 装它后点粘贴卡片会用它的编辑器打开并可直接编辑 pastes/ 文件；dsh 自带的侧栏只能浏览，不能改。'))
+    assert.ok(
+      have.has(
+        '未检测到 dsh-better-sidebar —— 装它后点粘贴卡片会用它的编辑器打开并可直接编辑 pastes/ 文件；dsh 自带的侧栏只能浏览，不能改。',
+      ),
+    )
     assert.ok(have.has('没装 dsh-better-sidebar（官方侧栏能看，装了能直接编辑）'))
   })
 
   test('placeholders match between Chinese keys and their English values', () => {
     const enSrc = readSrc('locales/en.ts')
-    // Multi-line entries: the value may wrap to the next line, so read up to
-    // the closing quote/comma rather than staying on one line.
-    const pairs = [...enSrc.matchAll(/^  '([^']+)': '([\s\S]*?)',?\n/gm)]
+    // Match each entry from its key line through the terminating `',` (values
+    // may wrap). Keys may be quoted or bare; values are always single-quoted.
+    const pairs = [
+      ...enSrc.matchAll(/^\s{2}(?:'([^']+)'|([^\s':]+)):\s*'([\s\S]*?)',(?:[\r]?\n|$)/gm),
+    ]
     assert.ok(pairs.length >= 30, 'the dictionary must be parsed, not silently skipped')
     for (const pair of pairs) {
-      const key = pair[1] ?? ''
-      const value = pair[2] ?? ''
+      const key = pair[1] ?? pair[2] ?? ''
+      const value = pair[3] ?? ''
       assert.deepEqual(
         [...key.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(),
         [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(),

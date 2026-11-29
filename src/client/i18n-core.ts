@@ -44,7 +44,9 @@ export function registerDictionaries(
 }
 
 /** Lookup + placeholder fill; an unknown key returns the key itself (Chinese source). */
-export function makeTr(svc: LocaleServiceLike): (key: string, params?: Record<string, unknown>) => string {
+export function makeTr(
+  svc: LocaleServiceLike,
+): (key: string, params?: Record<string, unknown>) => string {
   const bound = svc.bind(I18N_NS)
   return (key, params) => {
     const text = bound(key)

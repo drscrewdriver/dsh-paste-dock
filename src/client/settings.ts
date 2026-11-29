@@ -195,11 +195,7 @@ function SettingsMinCharsRow() {
       React.createElement(
         'div',
         { className: 'dsh-paste-dock-row-main' },
-        React.createElement(
-          'div',
-          { className: 'dsh-paste-dock-row-label' },
-          tr('大段粘贴阈值'),
-        ),
+        React.createElement('div', { className: 'dsh-paste-dock-row-label' }, tr('大段粘贴阈值')),
         React.createElement(
           'div',
           { className: 'dsh-paste-dock-row-hint' },
