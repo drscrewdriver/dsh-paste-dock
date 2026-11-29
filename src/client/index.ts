@@ -18,6 +18,7 @@ import { mountSettingsRow } from './settings'
 import { adoptBetterSidebar, mountSidebarHint, offerSidebarHint } from './hint'
 import { applyRemoteConfig, fetchHostConfig, savePaste } from './rpc'
 import { clearToastTimers, mountToastSurface, safeToast } from './toast'
+import { installLocale, tr } from './i18n'
 
 /** The module-table id and console prefix (dsh.client platform: web). */
 const name = PACKAGE
@@ -34,6 +35,10 @@ function apply(ctx: any): void {
   shared.connection = connection ?? null
   shared.sessions = sessions ?? null
   shared.ctx = ctx
+
+  // Locale is an OPTIONAL host service: lazily resolve with bounded retries;
+  // when absent every tr() call returns the Chinese source key.
+  installLocale(ctx)
 
   ctx.inject(['betterSidebar'], (sidebarCtx: any) => {
     adoptBetterSidebar(sidebarCtx.get('betterSidebar') ?? null)
@@ -159,7 +164,7 @@ function apply(ctx: any): void {
           console.log(
             `[${PACKAGE}] saved paste (${result.chars} chars) -> ${result.path} as an atomic reference chip`,
           )
-          safeToast(`已保存为 ${result.path}（${result.chars} 字符）`)
+          safeToast(tr('已保存为 {p1}（{p2} 字符）', { p1: result.path, p2: result.chars }))
           offerSidebarHint()
           return
         }
@@ -168,7 +173,7 @@ function apply(ctx: any): void {
         const ref = pasteReference(result.path, result.chars)
         insertTextAtCaret(target as ComposerTarget, ref)
         console.log(`[${PACKAGE}] saved paste (${result.chars} chars) -> ${result.path}`)
-        safeToast(`已保存为 ${result.path}（${result.chars} 字符）`)
+        safeToast(tr('已保存为 {p1}（{p2} 字符）', { p1: result.path, p2: result.chars }))
       })
       .catch((error: unknown) => {
         // The save itself worked; a UI step after it threw. Report the file
@@ -179,7 +184,10 @@ function apply(ctx: any): void {
             error,
           )
           safeToast(
-            `已保存为 ${saved.path}（${saved.chars} 字符），但界面更新失败——文件在，可从侧栏打开`,
+            tr('已保存为 {p1}（{p2} 字符），但界面更新失败——文件在，可从侧栏打开', {
+              p1: saved.path,
+              p2: saved.chars,
+            }),
             'error',
           )
           return
@@ -190,8 +198,8 @@ function apply(ctx: any): void {
         const inserted = insertTextAtCaret(target as ComposerTarget, text)
         safeToast(
           inserted
-            ? '大段粘贴保存失败，已按原样粘贴回输入框'
-            : '大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试',
+            ? tr('大段粘贴保存失败，已按原样粘贴回输入框')
+            : tr('大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试'),
           'error',
         )
       })

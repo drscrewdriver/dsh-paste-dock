@@ -2,6 +2,8 @@
 // settings-visible state both key off. React components + slot mounting.
 import * as React from 'react'
 import { PACKAGE, shared, type anyCtx } from './shared'
+import { tr } from './i18n'
+import { useLocaleRevision } from './i18n-react'
 
 // betterSidebarEverAdopted is the NEVER-CLEARED latch: the inject callback
 // runs with null on every reload, so "absent right now" cannot tell "never
@@ -101,6 +103,7 @@ export function offerSidebarHint(): void {
 /** The one-shot annotation itself; rendering marks it seen (D1). */
 function SidebarHint(props: unknown) {
   const { hintWanted } = React.useSyncExternalStore(subscribeSidebar, readSidebar)
+  useLocaleRevision()
   const [open, setOpen] = React.useState(false)
   // dsh 0.1.7 delivers the Session identity through these props; latch it for
   // the paste path (shared.slotSessionId). An effect, not a render-time write:
@@ -130,13 +133,13 @@ function SidebarHint(props: unknown) {
   return React.createElement(
     'div',
     { className: 'dsh-paste-dock-hint' },
-    React.createElement('span', { className: 'dsh-paste-dock-hint-text' }, SIDEBAR_HINT_TEXT),
+    React.createElement('span', { className: 'dsh-paste-dock-hint-text' }, tr(SIDEBAR_HINT_TEXT)),
     React.createElement(
       'button',
       {
         type: 'button',
         className: 'dsh-paste-dock-hint-close',
-        title: '知道了，不再提示',
+        title: tr('知道了，不再提示'),
         onClick: () => setOpen(false),
       },
       '×',

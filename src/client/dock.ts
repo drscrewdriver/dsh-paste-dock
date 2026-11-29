@@ -16,6 +16,8 @@ import { facadeOfSession, pasteSessionIdOf } from './composer'
 import { claimedPaste } from './chip'
 import { pastesOf } from './registry'
 import { showToast } from './toast'
+import { useLocaleRevision } from './i18n-react'
+import { tr } from './i18n'
 
 /** Slot `inject` hook — see the long doc on injectPasteDock below. */
 export function injectPasteDock(sessionId: unknown): Record<string, unknown> {
@@ -83,7 +85,7 @@ function deleteRanges(input: InputFacade, ranges: MentionRange[]): boolean {
       draftRev: current.draftRev,
     })
     if (applied !== true) {
-      input.notify?.('error', 'dsh-paste-dock: 草稿已变化，未能移除该引用，请手动删除')
+      input.notify?.('error', tr('dsh-paste-dock: 草稿已变化，未能移除该引用，请手动删除'))
       return false
     }
   }
@@ -131,7 +133,7 @@ function hostOpener(): ((path: string) => Promise<void>) | null {
   return (path: string) =>
     Promise.resolve(remoteOpen.call(remote.session, { path })).then((result: any) => {
       if (result && result.ok === false) {
-        throw new Error(result?.error?.message || '宿主拒绝打开该路径')
+        throw new Error(result?.error?.message || tr('宿主拒绝打开该路径'))
       }
     })
 }
@@ -149,10 +151,10 @@ export function openPastePath(path: string): void {
         ;(outcome as Promise<void>).catch(() => {
           const viaHost = hostOpener()
           if (viaHost === null) {
-            showToast('better-sidebar 打开失败，且当前部署不支持系统打开', 'error')
+            showToast(tr('better-sidebar 打开失败，且当前部署不支持系统打开'), 'error')
           } else {
             viaHost(path).catch((error) =>
-              showToast(`打开失败：${error?.message || error}`, 'error'),
+              showToast(tr('打开失败：') + (error?.message || error), 'error'),
             )
           }
         })
@@ -164,10 +166,10 @@ export function openPastePath(path: string): void {
   }
   const viaHost = hostOpener()
   if (viaHost !== null) {
-    viaHost(path).catch((error) => showToast(`打开失败：${error?.message || error}`, 'error'))
+    viaHost(path).catch((error) => showToast(tr('打开失败：') + (error?.message || error), 'error'))
     return
   }
-  showToast('点击草稿中的 📄 徽标可在侧栏预览全文')
+  showToast(tr('点击草稿中的 📄 徽标可在侧栏预览全文'))
 }
 
 /**
@@ -223,6 +225,7 @@ function DockCard({
   item: PasteEntry
   canOpen: boolean
 }) {
+  useLocaleRevision()
   const [busy, setBusy] = React.useState(false)
   function remove(): void {
     if (busy) return
@@ -241,7 +244,9 @@ function DockCard({
       'div',
       {
         className: 'dsh-pd-meta',
-        title: canOpen ? item.path : `点击草稿中的 📄 徽标可在侧栏预览（${item.path}）`,
+        title: canOpen
+          ? item.path
+          : tr('点击草稿中的 📄 徽标可在侧栏预览（{p1}）', { p1: item.path }),
         onClick: () => canOpen && openPastePath(item.path),
       },
       React.createElement('div', { className: 'dsh-pd-name' }, item.name),
@@ -249,7 +254,7 @@ function DockCard({
         'div',
         { className: 'dsh-pd-sub' },
         `${item.preview ? `${item.preview}… · ` : ''}${
-          item.chars === undefined ? '' : `${item.chars} 字符 · `
+          item.chars === undefined ? '' : tr('{p1} 字符 · ', { p1: item.chars })
         }${item.path}`,
       ),
     ),
@@ -259,10 +264,10 @@ function DockCard({
           {
             type: 'button',
             className: 'dsh-pd-button',
-            title: '打开全文',
+            title: tr('打开全文'),
             onClick: () => openPastePath(item.path),
           },
-          '打开',
+          tr('打开'),
         )
       : null,
     React.createElement(
@@ -270,8 +275,8 @@ function DockCard({
       {
         type: 'button',
         className: 'dsh-pd-button dsh-pd-remove',
-        title: '从草稿移除（文件保留在 pastes/）',
-        'aria-label': `移除 ${item.name}`,
+        title: tr('从草稿移除（文件保留在 pastes/）'),
+        'aria-label': tr('移除 {p1}', { p1: item.name }),
         disabled: busy,
         onClick: remove,
       },

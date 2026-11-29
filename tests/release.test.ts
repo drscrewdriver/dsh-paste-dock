@@ -2347,6 +2347,75 @@ describe('V10 · 0.1.26 — the settings row survives a stalled read (#30)', () 
   })
 })
 
+describe('V10b — the star footer must not squeeze the settings row (layout bug)', () => {
+  const settingsSrc = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'settings.ts'), 'utf8')
+
+  test('the star row mounts as a full-width footer, not inside the controls column', () => {
+    const src = settingsSrc()
+    // The v2 star row is WIDE (version · ask · star · issue). Inside the
+    // `flex:none` controls column it ate the whole row and squeezed `.row-main`
+    // (`min-width:0`) to one character — the label wrapped vertically.
+    assert.match(
+      src,
+      /\.dsh-paste-dock-row-star\{display:flex;width:100%;min-width:0/,
+      'a dedicated full-width footer class must exist',
+    )
+    assert.match(
+      src,
+      /className: 'dsh-paste-dock-row-star',\s*\n\s*ref: \(node/,
+      'star row mounts in the dedicated footer span',
+    )
+    // There must be exactly one mount, and it must NOT be nested in the
+    // controls column. A naive `indexOf` check is not enough — use the
+    // structural order: controls div closes before the star span opens.
+    assert.equal(
+      (src.match(/mountStarRow\(\)/g) ?? []).length,
+      1,
+      'exactly one star row on the settings surface (prime-memory pattern)',
+    )
+    const controlsStart = src.indexOf("className: 'dsh-paste-dock-row-controls'")
+    const starStart = src.indexOf("className: 'dsh-paste-dock-row-star'")
+    assert.ok(controlsStart >= 0 && starStart > controlsStart, 'the footer comes after the controls')
+  })
+})
+
+describe('V10c — the UI translation dictionary covers every tr() key', () => {
+  const readSrc = (name: string) => readFileSync(join(PKG_ROOT, 'src', 'client', name), 'utf8')
+
+  test('every tr() literal key exists in the English dictionary', () => {
+    const files = ['index.ts', 'settings.ts', 'dock.ts', 'hint.ts']
+    const used = new Set<string>()
+    for (const f of files) {
+      for (const m of readSrc(f).matchAll(/tr\('([^']+)'/g)) used.add(m[1]!)
+    }
+    const enSrc = readSrc('locales/en.ts')
+    const have = new Set([...enSrc.matchAll(/^  '([^']+)'/gm)].map((m) => m[1]!))
+    for (const key of used) {
+      assert.ok(have.has(key), `tr() key must exist in locales/en.ts: ${key}`)
+    }
+    // Constants passed to tr() (SIDEBAR_ROW_TEXT / SIDEBAR_HINT_TEXT) too.
+    assert.ok(have.has('未检测到 dsh-better-sidebar —— 装它后点粘贴卡片会用它的编辑器打开并可直接编辑 pastes/ 文件；dsh 自带的侧栏只能浏览，不能改。'))
+    assert.ok(have.has('没装 dsh-better-sidebar（官方侧栏能看，装了能直接编辑）'))
+  })
+
+  test('placeholders match between Chinese keys and their English values', () => {
+    const enSrc = readSrc('locales/en.ts')
+    // Multi-line entries: the value may wrap to the next line, so read up to
+    // the closing quote/comma rather than staying on one line.
+    const pairs = [...enSrc.matchAll(/^  '([^']+)': '([\s\S]*?)',?\n/gm)]
+    assert.ok(pairs.length >= 30, 'the dictionary must be parsed, not silently skipped')
+    for (const pair of pairs) {
+      const key = pair[1] ?? ''
+      const value = pair[2] ?? ''
+      assert.deepEqual(
+        [...key.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(),
+        [...value.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort(),
+        `placeholder parity for: ${key}`,
+      )
+    }
+  })
+})
+
 describe('V11 · 0.1.27 — the paste directory is configurable (#27)', () => {
   test('resolvePasteDir keeps the historical default and resolves all three shapes', () => {
     assert.equal(resolvePasteDir(undefined), undefined, 'undefined = the workspace pastes/')

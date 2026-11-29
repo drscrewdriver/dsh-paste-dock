@@ -579,6 +579,184 @@ function mountToastSurface(ctx) {
 }
 
 //#endregion
+//#region src/client/i18n-core.ts
+/**
+* i18n pure logic — dictionary registration, key fallback, placeholder fill.
+* Mirrors dsh-prime-memory's i18n-core.ts so both plugins behave identically
+* on the host's locale service. No React dependency here.
+*/
+/** This plugin's namespace in the host locale registry. */
+const I18N_NS = "dsh-paste-dock";
+/** Identity map: the Chinese source text IS the key, so zh never falls back to English. */
+function identityOf(dict) {
+	const out = {};
+	for (const key of Object.keys(dict)) out[key] = key;
+	return out;
+}
+/** Fill `{name}` placeholders; an unprovided placeholder stays visible (never silently dropped). */
+function fill(template, params) {
+	return template.replace(/\{(\w+)\}/g, (whole, name) => {
+		const value = params[name];
+		return value === void 0 ? whole : String(value);
+	});
+}
+/**
+* Register dictionaries with the locale service. zh is derived from the en key
+* set as an identity map, so Chinese users are never hijacked onto the English
+* fallback chain.
+*/
+function registerDictionaries(svc, dicts) {
+	svc.register(I18N_NS, "zh", identityOf(dicts.en));
+	for (const [locale, dict] of Object.entries(dicts)) svc.register(I18N_NS, locale, dict);
+}
+/** Lookup + placeholder fill; an unknown key returns the key itself (Chinese source). */
+function makeTr(svc) {
+	const bound = svc.bind(I18N_NS);
+	return (key, params) => {
+		const text = bound(key);
+		return params ? fill(text, params) : text;
+	};
+}
+
+//#endregion
+//#region src/client/locales/en.ts
+/** English dictionary — key = Chinese source text (gettext style). */
+const en = {
+	"大段粘贴阈值": "Large-paste threshold",
+	"侧栏集成": "Sidebar integration",
+	"粘贴达到该字符数时保存为 pastes/ 附件，输入框里只留一行引用。": "Pastes reaching this character count are saved as a pastes/ attachment, leaving a single reference in the input.",
+	"正在读取 host 配置…": "Reading host config…",
+	"当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 minChars 并重启 dsh": "This dsh cannot save the value in the UI — edit minChars in cordis.patch.yml and restart dsh",
+	"已自定义；部署默认值 {p1} 字符（cordis.patch.yml）": "Customized; deployment default {p1} characters (cordis.patch.yml)",
+	"跟随 cordis.patch.yml 的部署默认值": "Following the cordis.patch.yml deployment default",
+	"读取 host 配置超时（dsh 可能刚启动或正忙）——可点「重试」再读一次": "Timed out reading host config (dsh may be starting or busy) — click Retry to try again",
+	"读取 host 配置失败：": "Failed to read host config: ",
+	"未知错误": "Unknown error",
+	"connection 未就绪 —— 刷新页面后重试": "connection not ready — refresh the page and retry",
+	"读取 host 配置失败，正在重试（{p1}/{p2}）…": "Failed to read host config, retrying ({p1}/{p2})…",
+	"已恢复部署默认值": "Restored the deployment default",
+	"已保存，立即生效": "Saved, effective immediately",
+	"保存失败：": "Save failed: ",
+	"请输入正整数（字符数）": "Enter a positive integer (character count)",
+	"重试": "Retry",
+	"保存": "Save",
+	"恢复默认": "Restore default",
+	"大段粘贴阈值（字符）": "Large-paste threshold (characters)",
+	"未检测到 dsh-better-sidebar —— 装它后点粘贴卡片会用它的编辑器打开并可直接编辑 pastes/ 文件；dsh 自带的侧栏只能浏览，不能改。": "dsh-better-sidebar not detected — install it to open paste cards in its editor and edit pastes/ files directly; the built-in sidebar is view-only.",
+	"字符": "characters",
+	"{p1} 字符 · ": "{p1} characters · ",
+	"打开全文": "Open full text",
+	"打开": "Open",
+	"从草稿移除（文件保留在 pastes/）": "Remove from draft (file stays in pastes/)",
+	"移除 {p1}": "Remove {p1}",
+	"点击草稿中的 📄 徽标可在侧栏预览全文": "Click the 📄 badge in the draft to preview the full text in the sidebar",
+	"点击草稿中的 📄 徽标可在侧栏预览（{p1}）": "Click the 📄 badge in the draft to preview in the sidebar ({p1})",
+	"better-sidebar 打开失败，且当前部署不支持系统打开": "better-sidebar failed to open, and this deployment does not support system open",
+	"打开失败：": "Failed to open: ",
+	"宿主拒绝打开该路径": "Host refused to open that path",
+	"dsh-paste-dock: 草稿已变化，未能移除该引用，请手动删除": "dsh-paste-dock: draft changed, could not remove the reference — delete it manually",
+	"没装 dsh-better-sidebar（官方侧栏能看，装了能直接编辑）": "dsh-better-sidebar not installed (the built-in sidebar is view-only; install it to edit)",
+	"知道了，不再提示": "Got it, do not show again",
+	"已保存为 {p1}（{p2} 字符）": "Saved as {p1} ({p2} characters)",
+	"已保存为 {p1}（{p2} 字符），但界面更新失败——文件在，可从侧栏打开": "Saved as {p1} ({p2} characters), but updating the UI failed — the file is there, open it from the sidebar",
+	"大段粘贴保存失败，已按原样粘贴回输入框": "Failed to save the large paste; pasted it back into the input as-is",
+	"大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试": "Failed to save the large paste and could not insert it back into the input — the content is still on the clipboard, press Ctrl+V to retry"
+};
+
+//#endregion
+//#region src/client/i18n.ts
+/**
+* UI-localization entry — optional host `locale` service, Chinese when absent.
+*
+* Same design as dsh-prime-memory: lazily resolve `ctx.get('locale')` with
+* bounded retries (the locale plugin may load after us), register our
+* dictionaries, and expose `tr(key, params?)`. Keys are the Chinese source text
+* (gettext style); a missing key falls back to the key itself, so no bare keys.
+*/
+let service = null;
+let translate = null;
+let attempted = false;
+/** Subscribers waiting for the locale service (may arrive late). */
+const pendingListeners = /* @__PURE__ */ new Set();
+/** Subscribe to locale readiness/changes (works even before the service exists). */
+function onLocaleChange(cb) {
+	if (service) {
+		service.subscribe(cb);
+		return;
+	}
+	pendingListeners.add(cb);
+}
+/** Stable subscription for React's useSyncExternalStore; also fires on late arrival. */
+function subscribeLocale(cb) {
+	if (service) return service.subscribe(cb);
+	pendingListeners.add(cb);
+	return () => pendingListeners.delete(cb);
+}
+/** Install dictionaries into the locale service, with bounded retries. */
+function installLocale(ctx) {
+	if (attempted) return;
+	attempted = true;
+	const found = readService(ctx);
+	if (found) {
+		adopt(found);
+		return;
+	}
+	for (const delay of [
+		200,
+		1e3,
+		3e3
+	]) setTimeout(() => {
+		if (service) return;
+		const late = readService(ctx);
+		if (late) adopt(late);
+	}, delay);
+}
+function readService(ctx) {
+	try {
+		const svc = ctx.get("locale");
+		if (svc && typeof svc.register === "function" && typeof svc.bind === "function") return svc;
+	} catch {}
+	return null;
+}
+/** Current locale service (null until ready) — used by the React subscription. */
+function getLocaleService() {
+	return service;
+}
+function adopt(svc) {
+	try {
+		registerDictionaries(svc, { en });
+	} catch (err) {
+		console.warn("[dsh-paste-dock] dictionary registration refused, falling back to bind:", err);
+	}
+	try {
+		translate = makeTr(svc);
+		service = svc;
+		for (const cb of pendingListeners) svc.subscribe(cb);
+		for (const cb of pendingListeners) cb();
+		pendingListeners.clear();
+		console.info(`[dsh-paste-dock] locale ready: ${svc.getSnapshot().active}`);
+	} catch (err) {
+		console.warn("[dsh-paste-dock] locale bind failed, UI stays Chinese:", err);
+	}
+}
+/** Translate one UI string. Falls back to the Chinese key when untranslated. */
+function tr(key, params) {
+	if (translate) return translate(key, params);
+	return params ? fill(key, params) : key;
+}
+
+//#endregion
+//#region src/client/i18n-react.ts
+/**
+* React subscription for locale changes — separate file so i18n.ts stays
+* React-free (pure node tests can import the translation logic).
+*/
+/** Subscribe once at the root; the root re-render refreshes all descendant tr() text. */
+function useLocaleRevision() {
+	return react.useSyncExternalStore(subscribeLocale, () => getLocaleService()?.getSnapshot().revision ?? 0, () => 0);
+}
+
+//#endregion
 //#region src/client/dock.ts
 /** Slot `inject` hook — see the long doc on injectPasteDock below. */
 function injectPasteDock(sessionId) {
@@ -638,7 +816,7 @@ function deleteRanges(input, ranges) {
 			end: range.end,
 			draftRev: current.draftRev
 		}) !== true) {
-			input.notify?.("error", "dsh-paste-dock: 草稿已变化，未能移除该引用，请手动删除");
+			input.notify?.("error", tr("dsh-paste-dock: 草稿已变化，未能移除该引用，请手动删除"));
 			return false;
 		}
 	}
@@ -681,7 +859,7 @@ function hostOpener() {
 	const remoteOpen = remote?.session?.openWorkspacePath;
 	if (connection?.isLoopback !== true || typeof remoteOpen !== "function") return null;
 	return (path) => Promise.resolve(remoteOpen.call(remote.session, { path })).then((result) => {
-		if (result && result.ok === false) throw new Error(result?.error?.message || "宿主拒绝打开该路径");
+		if (result && result.ok === false) throw new Error(result?.error?.message || tr("宿主拒绝打开该路径"));
 	});
 }
 function canOpenPasteFiles() {
@@ -693,17 +871,17 @@ function openPastePath(path) {
 		const outcome = viaSidebar(path);
 		if (outcome && typeof outcome.catch === "function") outcome.catch(() => {
 			const viaHost = hostOpener();
-			if (viaHost === null) showToast("better-sidebar 打开失败，且当前部署不支持系统打开", "error");
-			else viaHost(path).catch((error) => showToast(`打开失败：${error?.message || error}`, "error"));
+			if (viaHost === null) showToast(tr("better-sidebar 打开失败，且当前部署不支持系统打开"), "error");
+			else viaHost(path).catch((error) => showToast(tr("打开失败：") + (error?.message || error), "error"));
 		});
 		return;
 	} catch {}
 	const viaHost = hostOpener();
 	if (viaHost !== null) {
-		viaHost(path).catch((error) => showToast(`打开失败：${error?.message || error}`, "error"));
+		viaHost(path).catch((error) => showToast(tr("打开失败：") + (error?.message || error), "error"));
 		return;
 	}
-	showToast("点击草稿中的 📄 徽标可在侧栏预览全文");
+	showToast(tr("点击草稿中的 📄 徽标可在侧栏预览全文"));
 }
 /**
 * Re-render trigger: subscribe to the draft revision so a Backspace on a
@@ -739,6 +917,7 @@ function visiblePasteCards(sessionId, input) {
 }
 /** One saved paste, drawn as a dock card. */
 function DockCard({ sessionId, mention, item, canOpen }) {
+	useLocaleRevision();
 	const [busy, setBusy] = react.useState(false);
 	function remove() {
 		if (busy) return;
@@ -754,18 +933,18 @@ function DockCard({ sessionId, mention, item, canOpen }) {
 		"aria-hidden": "true"
 	}, "📄"), react.createElement("div", {
 		className: "dsh-pd-meta",
-		title: canOpen ? item.path : `点击草稿中的 📄 徽标可在侧栏预览（${item.path}）`,
+		title: canOpen ? item.path : tr("点击草稿中的 📄 徽标可在侧栏预览（{p1}）", { p1: item.path }),
 		onClick: () => canOpen && openPastePath(item.path)
-	}, react.createElement("div", { className: "dsh-pd-name" }, item.name), react.createElement("div", { className: "dsh-pd-sub" }, `${item.preview ? `${item.preview}… · ` : ""}${item.chars === void 0 ? "" : `${item.chars} 字符 · `}${item.path}`)), canOpen ? react.createElement("button", {
+	}, react.createElement("div", { className: "dsh-pd-name" }, item.name), react.createElement("div", { className: "dsh-pd-sub" }, `${item.preview ? `${item.preview}… · ` : ""}${item.chars === void 0 ? "" : tr("{p1} 字符 · ", { p1: item.chars })}${item.path}`)), canOpen ? react.createElement("button", {
 		type: "button",
 		className: "dsh-pd-button",
-		title: "打开全文",
+		title: tr("打开全文"),
 		onClick: () => openPastePath(item.path)
-	}, "打开") : null, react.createElement("button", {
+	}, tr("打开")) : null, react.createElement("button", {
 		type: "button",
 		className: "dsh-pd-button dsh-pd-remove",
-		title: "从草稿移除（文件保留在 pastes/）",
-		"aria-label": `移除 ${item.name}`,
+		title: tr("从草稿移除（文件保留在 pastes/）"),
+		"aria-label": tr("移除 {p1}", { p1: item.name }),
 		disabled: busy,
 		onClick: remove
 	}, "×"));
@@ -977,6 +1156,7 @@ function offerSidebarHint() {
 /** The one-shot annotation itself; rendering marks it seen (D1). */
 function SidebarHint(props) {
 	const { hintWanted } = react.useSyncExternalStore(subscribeSidebar, readSidebar);
+	useLocaleRevision();
 	const [open, setOpen] = react.useState(false);
 	const p = props ?? {};
 	const offeredSession = p.sessionId;
@@ -995,10 +1175,10 @@ function SidebarHint(props) {
 		setOpen(true);
 	}, [hintWanted]);
 	if (!hintWanted || !open) return null;
-	return react.createElement("div", { className: "dsh-paste-dock-hint" }, react.createElement("span", { className: "dsh-paste-dock-hint-text" }, SIDEBAR_HINT_TEXT), react.createElement("button", {
+	return react.createElement("div", { className: "dsh-paste-dock-hint" }, react.createElement("span", { className: "dsh-paste-dock-hint-text" }, tr(SIDEBAR_HINT_TEXT)), react.createElement("button", {
 		type: "button",
 		className: "dsh-paste-dock-hint-close",
-		title: "知道了，不再提示",
+		title: tr("知道了，不再提示"),
 		onClick: () => setOpen(false)
 	}, "×"));
 }
@@ -1213,7 +1393,7 @@ function extendedStarRow(neutral, d) {
 	row.className = "dsh-star-foot";
 	const ver = d.createElement("span");
 	ver.className = "dsh-star-ver";
-	ver.textContent = "v0.1.16";
+	ver.textContent = "v0.2.1";
 	row.appendChild(ver);
 	row.appendChild(footDot(d));
 	row.appendChild(footItem(d, "span", copy.ask));
@@ -1269,12 +1449,14 @@ function mountStarRow(doc) {
 //#endregion
 //#region src/client/settings.ts
 const ROW_CSS = [
+	".dsh-paste-dock-entry{display:flex;flex-direction:column;min-width:0}",
 	".dsh-paste-dock-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:8px 0}",
 	".dsh-paste-dock-row-main{display:flex;flex-direction:column;gap:2px;min-width:0}",
 	".dsh-paste-dock-row-label{font-size:13px;line-height:20px}",
 	".dsh-paste-dock-row-hint{font-size:12px;line-height:16px;opacity:.75}",
 	".dsh-paste-dock-row-note{font-size:12px;line-height:16px;margin-top:2px;color:var(--dsw-alias-state-business-primary,inherit)}",
 	".dsh-paste-dock-row-controls{display:flex;align-items:center;gap:8px;flex:none}",
+	".dsh-paste-dock-row-star{display:flex;width:100%;min-width:0;margin-top:2px}",
 	".dsh-paste-dock-row-input{box-sizing:border-box;width:104px;padding:4px 8px;border-radius:8px;font:inherit;font-size:13px;",
 	"border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));",
 	"background:var(--dsw-specific-input-major,transparent);color:inherit}",
@@ -1284,10 +1466,10 @@ const ROW_CSS = [
 ].join("");
 /** One line explaining where the effective value comes from, and what blocks saving. */
 function thresholdHint(remote) {
-	if (remote === null) return "正在读取 host 配置…";
-	if (remote.canConfigure === false) return "当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 minChars 并重启 dsh";
-	if (remote.minCharsSource === "user") return `已自定义；部署默认值 ${remote.deploymentMinChars} 字符（cordis.patch.yml）`;
-	return "跟随 cordis.patch.yml 的部署默认值";
+	if (remote === null) return tr("正在读取 host 配置…");
+	if (remote.canConfigure === false) return tr("当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 minChars 并重启 dsh");
+	if (remote.minCharsSource === "user") return tr("已自定义；部署默认值 {p1} 字符（cordis.patch.yml）", { p1: remote.deploymentMinChars });
+	return tr("跟随 cordis.patch.yml 的部署默认值");
 }
 /**
 * Backoff between config read attempts. Why retry at all: the read used to be a
@@ -1305,12 +1487,13 @@ const RETRY_DELAYS_MS = [1e3, 3e3];
 function readableConfigError(reason) {
 	const name = reason?.name;
 	const message = reason instanceof Error ? reason.message : String(reason ?? "");
-	if (name === "AbortError" || /aborted|AbortError/i.test(message)) return "读取 host 配置超时（dsh 可能刚启动或正忙）——可点「重试」再读一次";
+	if (name === "AbortError" || /aborted|AbortError/i.test(message)) return tr("读取 host 配置超时（dsh 可能刚启动或正忙）——可点「重试」再读一次");
 	if (/connection 未就绪/.test(message)) return message;
-	return `读取 host 配置失败：${message || "未知错误"}`;
+	return tr("读取 host 配置失败：") + (message || tr("未知错误"));
 }
 /** The preference row: current value, save, and reset back to the deployment default. */
 function SettingsMinCharsRow() {
+	useLocaleRevision();
 	const [remote, setRemote] = react.useState(shared.configCache ?? null);
 	const [draft, setDraft] = react.useState(() => shared.configCache === null ? "" : String(shared.configCache.minChars));
 	const [note, setNote] = react.useState("");
@@ -1326,7 +1509,7 @@ function SettingsMinCharsRow() {
 	}, []);
 	react.useEffect(() => {
 		if (shared.connection === null) {
-			setNote("connection 未就绪 —— 刷新页面后重试");
+			setNote(tr("connection 未就绪 —— 刷新页面后重试"));
 			setFailed(true);
 			return;
 		}
@@ -1345,7 +1528,10 @@ function SettingsMinCharsRow() {
 				if (cancelled) return;
 				if (index < RETRY_DELAYS_MS.length) {
 					retryTimers.push(setTimeout(() => oneAttempt(index + 1), RETRY_DELAYS_MS[index]));
-					setNote(`读取 host 配置失败，正在重试（${index + 1}/${RETRY_DELAYS_MS.length}）…`);
+					setNote(tr("读取 host 配置失败，正在重试（{p1}/{p2}）…", {
+						p1: index + 1,
+						p2: RETRY_DELAYS_MS.length
+					}));
 					return;
 				}
 				setNote(readableConfigError(reason));
@@ -1363,18 +1549,18 @@ function SettingsMinCharsRow() {
 		if (shared.connection === null) return;
 		setBusy(true);
 		setNote("");
-		callPasteStore(shared.connection, "pasteStore/setMinChars", { value }, 5e3).then((payload) => adopt(payload, value === null ? "已恢复部署默认值" : "已保存，立即生效")).catch((reason) => setNote(`保存失败：${reason.message}`)).finally(() => setBusy(false));
+		callPasteStore(shared.connection, "pasteStore/setMinChars", { value }, 5e3).then((payload) => adopt(payload, value === null ? tr("已恢复部署默认值") : tr("已保存，立即生效"))).catch((reason) => setNote(tr("保存失败：") + reason.message)).finally(() => setBusy(false));
 	};
 	const editable = remote !== null && remote.canConfigure !== false;
 	const submit = () => {
 		const parsed = Number(draft);
 		if (!Number.isInteger(parsed) || parsed <= 0) {
-			setNote("请输入正整数（字符数）");
+			setNote(tr("请输入正整数（字符数）"));
 			return;
 		}
 		write(parsed);
 	};
-	return react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, "大段粘贴阈值"), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, `粘贴达到该字符数时保存为 pastes/ 附件，输入框里只留一行引用。${thresholdHint(remote)}`), note === "" ? null : react.createElement("div", { className: "dsh-paste-dock-row-note" }, note)), react.createElement("div", { className: "dsh-paste-dock-row-controls" }, failed ? react.createElement("button", {
+	return react.createElement("div", { className: "dsh-paste-dock-entry" }, react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, tr("大段粘贴阈值")), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, tr("粘贴达到该字符数时保存为 pastes/ 附件，输入框里只留一行引用。") + thresholdHint(remote)), note === "" ? null : react.createElement("div", { className: "dsh-paste-dock-row-note" }, note)), react.createElement("div", { className: "dsh-paste-dock-row-controls" }, failed ? react.createElement("button", {
 		type: "button",
 		className: "dsh-paste-dock-row-button",
 		onClick: () => {
@@ -1382,14 +1568,14 @@ function SettingsMinCharsRow() {
 			setFailed(false);
 			retry();
 		}
-	}, "重试") : null, react.createElement("input", {
+	}, tr("重试")) : null, react.createElement("input", {
 		className: "dsh-paste-dock-row-input",
 		type: "number",
 		min: 1,
 		step: 1,
 		value: draft,
 		disabled: !editable || busy,
-		"aria-label": "大段粘贴阈值（字符）",
+		"aria-label": tr("大段粘贴阈值（字符）"),
 		onChange: (event) => setDraft(event.target.value),
 		onKeyDown: (event) => {
 			if (event.key === "Enter") submit();
@@ -1399,22 +1585,24 @@ function SettingsMinCharsRow() {
 		className: "dsh-paste-dock-row-button",
 		disabled: !editable || busy,
 		onClick: submit
-	}, "保存"), react.createElement("span", { ref: (node) => {
-		if (node && !node.firstChild) node.appendChild(mountStarRow());
-	} }), remote !== null && remote.minCharsSource === "user" ? react.createElement("button", {
+	}, tr("保存")), remote !== null && remote.minCharsSource === "user" ? react.createElement("button", {
 		type: "button",
 		className: "dsh-paste-dock-row-button",
 		disabled: busy,
 		onClick: () => write(null)
-	}, "恢复默认") : null));
+	}, tr("恢复默认")) : null)), react.createElement("span", {
+		className: "dsh-paste-dock-row-star",
+		ref: (node) => {
+			if (node && !node.firstChild) node.appendChild(mountStarRow());
+		}
+	}));
 }
 const SIDEBAR_ROW_TEXT = "未检测到 dsh-better-sidebar —— 装它后点粘贴卡片会用它的编辑器打开并可直接编辑 pastes/ 文件；dsh 自带的侧栏只能浏览，不能改。";
 function SettingsSidebarRow() {
 	react.useSyncExternalStore(subscribeSidebar, readSidebar);
+	useLocaleRevision();
 	if (shared.betterSidebarEverAdopted) return null;
-	return react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, "侧栏集成"), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, SIDEBAR_ROW_TEXT), react.createElement("span", { ref: (node) => {
-		if (node && !node.firstChild) node.appendChild(mountStarRow());
-	} })));
+	return react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, tr("侧栏集成")), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, tr(SIDEBAR_ROW_TEXT))));
 }
 /**
 * Additive entries in the General settings section (`settings.general.item`,
@@ -1431,18 +1619,36 @@ function mountSettingsRow(ctx) {
 		document.head.appendChild(style);
 		return () => style.remove();
 	});
-	ctx.effect(() => slots.inject("settings.general.item", () => slots.register({
-		name: "settings.general.item",
-		id: PACKAGE,
-		order: 30,
-		label: "大段粘贴阈值"
-	}, SettingsMinCharsRow)));
-	ctx.effect(() => slots.inject("settings.general.item", () => slots.register({
-		name: "settings.general.item",
-		id: `${PACKAGE}:sidebar`,
-		order: 31,
-		label: "侧栏集成"
-	}, SettingsSidebarRow)));
+	ctx.effect(() => {
+		let dispose;
+		const register = () => {
+			dispose?.();
+			dispose = slots.inject("settings.general.item", () => slots.register({
+				name: "settings.general.item",
+				id: PACKAGE,
+				order: 30,
+				label: tr("大段粘贴阈值")
+			}, SettingsMinCharsRow));
+		};
+		register();
+		onLocaleChange(register);
+		return () => dispose?.();
+	});
+	ctx.effect(() => {
+		let dispose;
+		const register = () => {
+			dispose?.();
+			dispose = slots.inject("settings.general.item", () => slots.register({
+				name: "settings.general.item",
+				id: `${PACKAGE}:sidebar`,
+				order: 31,
+				label: tr("侧栏集成")
+			}, SettingsSidebarRow));
+		};
+		register();
+		onLocaleChange(register);
+		return () => dispose?.();
+	});
 	return true;
 }
 
@@ -1460,6 +1666,7 @@ function apply(ctx) {
 	shared.connection = connection ?? null;
 	shared.sessions = sessions ?? null;
 	shared.ctx = ctx;
+	installLocale(ctx);
 	ctx.inject(["betterSidebar"], (sidebarCtx) => {
 		adoptBetterSidebar(sidebarCtx.get("betterSidebar") ?? null);
 		return () => adoptBetterSidebar(null);
@@ -1512,23 +1719,32 @@ function apply(ctx) {
 			registerPaste(sessionId, result, preview);
 			if (await insertReferenceChip(ctx, sessionId, result.path, result.chars, preview)) {
 				console.log(`[${PACKAGE}] saved paste (${result.chars} chars) -> ${result.path} as an atomic reference chip`);
-				safeToast(`已保存为 ${result.path}（${result.chars} 字符）`);
+				safeToast(tr("已保存为 {p1}（{p2} 字符）", {
+					p1: result.path,
+					p2: result.chars
+				}));
 				offerSidebarHint();
 				return;
 			}
 			const ref = pasteReference(result.path, result.chars);
 			insertTextAtCaret(target, ref);
 			console.log(`[${PACKAGE}] saved paste (${result.chars} chars) -> ${result.path}`);
-			safeToast(`已保存为 ${result.path}（${result.chars} 字符）`);
+			safeToast(tr("已保存为 {p1}（{p2} 字符）", {
+				p1: result.path,
+				p2: result.chars
+			}));
 		}).catch((error) => {
 			if (saved !== null) {
 				console.error(`[${PACKAGE}] paste saved to ${saved.path}, but updating the composer failed:`, error);
-				safeToast(`已保存为 ${saved.path}（${saved.chars} 字符），但界面更新失败——文件在，可从侧栏打开`, "error");
+				safeToast(tr("已保存为 {p1}（{p2} 字符），但界面更新失败——文件在，可从侧栏打开", {
+					p1: saved.path,
+					p2: saved.chars
+				}), "error");
 				return;
 			}
 			console.error(`[${PACKAGE}] paste save failed, falling back to raw text:`, error);
 			const inserted = insertTextAtCaret(target, text);
-			safeToast(inserted ? "大段粘贴保存失败，已按原样粘贴回输入框" : "大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试", "error");
+			safeToast(inserted ? tr("大段粘贴保存失败，已按原样粘贴回输入框") : tr("大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试"), "error");
 		});
 	};
 	document.addEventListener("paste", onPaste, true);
