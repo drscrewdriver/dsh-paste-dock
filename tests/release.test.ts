@@ -2352,7 +2352,8 @@ describe('V10b — the star footer must not squeeze the settings row (layout bug
 
   test('the star row mounts as a full-width footer, not inside the controls column', () => {
     const src = settingsSrc()
-    // The v2 star row is WIDE (version · ask · star · issue). Inside the
+    // The v3 star row is WIDE (two lines: version · ask · star ·「我已支持」,
+    // then the issue link). Inside the
     // `flex:none` controls column it ate the whole row and squeezed `.row-main`
     // (`min-width:0`) to one character — the label wrapped vertically.
     assert.match(

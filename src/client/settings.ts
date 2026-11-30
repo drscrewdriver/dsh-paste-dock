@@ -21,8 +21,9 @@ const ROW_CSS = [
   '.dsh-paste-dock-row-hint{font-size:12px;line-height:16px;opacity:.75}',
   '.dsh-paste-dock-row-note{font-size:12px;line-height:16px;margin-top:2px;color:var(--dsw-alias-state-business-primary,inherit)}',
   '.dsh-paste-dock-row-controls{display:flex;align-items:center;gap:8px;flex:none}',
-  // The star footer is WIDE (version + ask + star + issue). It must live on its
-  // own full-width line below the row — never inside `.row-controls`, which is
+  // The star footer is WIDE (v3: two lines — version · ask · star ·「我已支持」,
+  // then the issue link). It must live on its own full-width block below the row
+  // — never inside `.row-controls`, which is
   // `flex:none`: there it eats the whole row and squeezes `.row-main` (which has
   // `min-width:0`) down to one character, wrapping the label vertically (#bug).
   // Same placement as prime-memory: panel footer after all content, not a child
