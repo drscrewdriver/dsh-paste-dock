@@ -2,6 +2,27 @@
 
 > 发版走 `npm run release`(自动控版本号/构建/测试/pack 核对 → PR → 合并后打 tag → OIDC publish,`next` 观察后人工转 `latest`)。
 
+## 0.2.3 — star 面板 v3(两行页脚,显式「我已支持」才收敛)
+
+> 面板代际升级 v2 → v3,走 `_tools/star-row/ladder.mjs` 阶梯:`0.2.3-rc.1` → `0.2.3`。
+
+### 形态差异(v2 → v3)
+
+- **行1**:`v<版本>` · 问句「觉得好用?」· ⭐ 去 GitHub 点个 Star · [我已支持]
+- **行2**:💬 反馈建议 / 提 issue(issue 与 star 分离,独占一行)
+- ⭐ / 💬 只是普通跳转,**不再自动收敛**——v2 点任一链接即收成裸链接,误点就丢提示。
+- 只有按「我已支持」才写 `localStorage dsh.star.paste-dock.v3.supported=1`,并收敛成
+  「仓库地址 + 💬 issue」。
+- 旧键 `dsh.star.paste-dock.v2.dismissed` / `.dismissed` 加载即清、**不迁值**,老用户升级后重见提示。
+- 文案 10 语随 `documentElement.lang`;版本号由 `sync.mjs` 从 `package.json` 烘进副本
+  (`STAR_VERSION` 哨兵),升版本后必须重跑 sync,否则 `sync --check` 报 DRIFT。
+
+### 发版
+
+- `0.2.3-rc.1` → dist-tag `rc`(provenance);`0.2.3` → dist-tag `next`, `dsh-*` 线标签同步到 0.2.3;
+  `latest` 按纪律人工转正(`npm dist-tag add dsh-paste-dock@0.2.3 latest`)。
+- 设置行挂载点不变(整行 footer span);`V10b` 布局回归测试保持绿。
+
 ## 0.2.0 — 工具链与测试面全量 TypeScript 化(paste-dock-ts-rewrite 计划)
 
 > 零行为变更的重构版。`src/` 本来已全部是 TS,本次清掉残留的 12 个 `.mjs` 与
