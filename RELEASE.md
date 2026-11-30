@@ -20,7 +20,7 @@
 ### 发版
 
 - `0.2.3-rc.1` → dist-tag `rc`(provenance);`0.2.3` → dist-tag `next`, `dsh-*` 线标签同步到 0.2.3;
-  `latest` 按纪律人工转正(`npm dist-tag add dsh-paste-dock@0.2.3 latest`)。
+  `latest` 已按纪律人工转正:`latest=0.2.3`(2026-11-30,`npm dist-tag add dsh-paste-dock@0.2.3 latest`)。
 - 设置行挂载点不变(整行 footer span);`V10b` 布局回归测试保持绿。
 
 ## 0.2.0 — 工具链与测试面全量 TypeScript 化(paste-dock-ts-rewrite 计划)
