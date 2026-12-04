@@ -33,7 +33,7 @@ Publicado no npm, dá para `dsh plugin --profile <p> add dsh-paste-dock`. No Des
 | Campo       | Padrão  | Descrição                                                                                                     |
 | ----------- | ------- | ------------------------------------------------------------------------------------------------------------- |
 | `minChars`  | 500     | limiar de colagem grande (UTF-16 code units). O usuário pode sobrepor em Settings → General (vale na hora)    |
-| `maxBytes`  | 1048576 | teto de bytes por colagem, imposto pelo host; teto duro 64 MiB                                                |
+| `maxBytes`  | 1048576 | teto de bytes por colagem, imposto pelo host; teto duro 64 MiB. Configurável em Settings → General (`512K`, `2M`) |
 | `chipBadge` | `true`  | o chip do rascunho aparece como selo mínimo; `false` volta ao label completo `nome do arquivo · N caracteres` |
 | `dock`      | `true`  | dock acima do campo de entrada; `false` não injeta o slot (salvar continua funcionando)                       |
 
