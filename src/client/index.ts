@@ -9,7 +9,7 @@
 //   composer, and a transient toast reports the outcome in the composer card's
 //   own overlay seat. On any failure the original text is inserted instead —
 //   user data is never lost, the paste just falls back to normal behavior.
-import { DEFAULT_MIN_CHARS, PACKAGE, shared, type ComposerTarget } from './shared'
+import { DEFAULT_MIN_CHARS, PACKAGE, SAFE_ECHO_CHARS, shared, type ComposerTarget } from './shared'
 import { currentSessionId, insertTextAtCaret, isComposerTarget } from './composer'
 import { insertReferenceChip, pasteReference } from './chip'
 import { previewOf, registerPaste } from './registry'
@@ -121,6 +121,31 @@ function apply(ctx: any): void {
     const text = clipboard.getData('text/plain')
     if (!text || text.length < shared.minChars) return
 
+    // Issue #3 — a paste far above the host's byte ceiling used to be refused by
+    // the server and then echoed back into the composer IN FULL by the failure
+    // fallback: a 6.6 MB JSON drove dsh memory from 1.1 GB to 4.9 GB and froze it.
+    // Reject it here, before any RPC and before any composer write. `text.length`
+    // counts UTF-16 code units; UTF-8 bytes are ALWAYS >= that (every code unit
+    // encodes to at least one byte), so this is a safe upper-bound rejection with
+    // ZERO extra allocation — no Blob/TextEncoder copy of a multi-megabyte string.
+    // preventDefault stops the browser's native paste too; the clipboard is
+    // untouched, so the text is never lost, just not dumped into the composer.
+    if (text.length > shared.maxBytes) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      console.warn(
+        `[${PACKAGE}] paste rejected: ${text.length} chars exceeds the ${shared.maxBytes}-byte ceiling — not echoing it back into the composer (issue #3)`,
+      )
+      safeToast(
+        tr(
+          '粘贴内容过大（{p1} 字符，上限 {p2} 字节），未写入输入框——内容仍在剪贴板，可调大字节上限或用 save_paste 保存',
+          { p1: text.length, p2: shared.maxBytes },
+        ),
+        'error',
+      )
+      return
+    }
+
     // Hardening: if the injected services never arrived, warn loudly and
     // fall back to plain paste instead of a silent TypeError mid-listener.
     if (!sessions || !connection) {
@@ -192,9 +217,24 @@ function apply(ctx: any): void {
           )
           return
         }
-        // Never lose user data: on failure insert the original text — and
-        // report what actually happened, rather than assuming it worked.
+        // Never lose user data: on failure insert the original text — but NEVER
+        // echo a multi-megabyte chunk back into the composer. That is the exact
+        // memory death spiral from issue #3: an oversized paste that the host
+        // refused would be re-inserted in full, and every keystroke/render then
+        // rescans the giant draft. The clipboard keeps the content either way.
         console.error(`[${PACKAGE}] paste save failed, falling back to raw text:`, error)
+        if (text.length > SAFE_ECHO_CHARS) {
+          console.warn(
+            `[${PACKAGE}] failed paste is ${text.length} chars — not echoing it back (clipboard keeps it)`,
+          )
+          safeToast(
+            tr(
+              '大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径',
+            ),
+            'error',
+          )
+          return
+        }
         const inserted = insertTextAtCaret(target as ComposerTarget, text)
         safeToast(
           inserted

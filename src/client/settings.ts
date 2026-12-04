@@ -39,16 +39,21 @@ const ROW_CSS = [
 
 interface RemoteConfig {
   minChars: number
-  maxBytes?: number
+  maxBytes: number
   /**
    * Narrowed to the host's own union (index.ts `PasteStoreConfig`). The wire
    * schema is `z.enum(['user','deployment'])` (typert.host.ts), so anything else
    * is rejected at the boundary rather than silently reading as 'deployment'.
    */
   minCharsSource?: 'user' | 'deployment'
+  maxBytesSource?: 'user' | 'deployment'
   deploymentMinChars?: number
+  deploymentMaxBytes?: number
   canConfigure?: boolean
 }
+
+/** Hard ceiling mirrored from the host's MAX_PASTE_BYTES_CAP (64 MiB). */
+const MAX_BYTES_CAP = 64 * 1024 * 1024
 
 /** One line explaining where the effective value comes from, and what blocks saving. */
 function thresholdHint(remote: RemoteConfig | null): string {
@@ -274,6 +279,194 @@ function SettingsMinCharsRow() {
   )
 }
 
+/**
+ * The byte-ceiling row. Structurally the twin of SettingsMinCharsRow (same
+ * cached-first read, same bounded retry, same write-through-RPC discipline), but
+ * for `maxBytes` — the ceiling at which an oversized paste is refused instead
+ * of dumped into the composer. Raising it lets bigger pastes be saved as files;
+ * the hard cap (64 MiB) still applies so issue #3's memory spiral cannot return.
+ */
+function SettingsMaxBytesRow() {
+  useLocaleRevision()
+  const [remote, setRemote] = React.useState<RemoteConfig | null>(
+    (shared.configCache as unknown as RemoteConfig | null) ?? null,
+  )
+  const [draft, setDraft] = React.useState(() =>
+    shared.configCache === null ? '' : String(shared.configCache.maxBytes),
+  )
+  const [note, setNote] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [failed, setFailed] = React.useState(false)
+  const [attempt, retry] = React.useReducer((n: number) => n + 1, 0)
+
+  const adopt = React.useCallback((next: RemoteConfig, message: string) => {
+    setRemote(next)
+    setDraft(String(next.maxBytes))
+    setNote(message)
+    setFailed(false)
+    applyRemoteConfig(next as unknown as Record<string, unknown>, 'settings')
+  }, [])
+
+  React.useEffect(() => {
+    if (shared.connection === null) {
+      setNote(tr('connection 未就绪 —— 刷新页面后重试'))
+      setFailed(true)
+      return undefined
+    }
+    const controller = new AbortController()
+    const retryTimers: Array<ReturnType<typeof setTimeout>> = []
+    const cancelRetries = (): void => {
+      for (const timer of retryTimers) clearTimeout(timer)
+      retryTimers.length = 0
+    }
+    let cancelled = false
+
+    const oneAttempt = (index: number): void => {
+      fetchHostConfig(shared.connection, controller.signal)
+        .then((payload) => {
+          if (cancelled) return
+          adopt(payload as unknown as RemoteConfig, '')
+        })
+        .catch((reason: unknown) => {
+          if (cancelled) return
+          if (index < RETRY_DELAYS_MS.length) {
+            retryTimers.push(setTimeout(() => oneAttempt(index + 1), RETRY_DELAYS_MS[index]))
+            setNote(
+              tr('读取 host 配置失败，正在重试（{p1}/{p2}）…', {
+                p1: index + 1,
+                p2: RETRY_DELAYS_MS.length,
+              }),
+            )
+            return
+          }
+          setNote(readableConfigError(reason))
+          setFailed(true)
+        })
+    }
+    oneAttempt(0)
+
+    return () => {
+      cancelled = true
+      cancelRetries()
+      controller.abort()
+    }
+  }, [adopt, attempt])
+
+  const write = (value: number | null): void => {
+    if (shared.connection === null) return
+    setBusy(true)
+    setNote('')
+    callPasteStore<RemoteConfig>(shared.connection, 'pasteStore/setMaxBytes', { value }, 5000)
+      .then((payload) =>
+        adopt(payload, value === null ? tr('已恢复部署默认值') : tr('已保存，立即生效')),
+      )
+      .catch((reason: Error) => setNote(tr('保存失败：') + reason.message))
+      .finally(() => setBusy(false))
+  }
+
+  const editable = remote !== null && remote.canConfigure !== false
+  const submit = (): void => {
+    const parsed = Number(draft)
+    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > MAX_BYTES_CAP) {
+      setNote(tr('请输入正整数（字节，上限 {p1}）', { p1: MAX_BYTES_CAP }))
+      return
+    }
+    write(parsed)
+  }
+
+  const hint =
+    remote === null
+      ? tr('正在读取 host 配置…')
+      : remote.canConfigure === false
+        ? tr('当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 maxBytes 并重启 dsh')
+        : remote.maxBytesSource === 'user'
+          ? tr('已自定义；部署默认值 {p1} 字节（cordis.patch.yml）', {
+              p1: remote.deploymentMaxBytes,
+            })
+          : tr('跟随 cordis.patch.yml 的部署默认值')
+
+  return React.createElement(
+    'div',
+    { className: 'dsh-paste-dock-entry' },
+    React.createElement(
+      'div',
+      { className: 'dsh-paste-dock-row' },
+      React.createElement(
+        'div',
+        { className: 'dsh-paste-dock-row-main' },
+        React.createElement('div', { className: 'dsh-paste-dock-row-label' }, tr('粘贴字节上限')),
+        React.createElement(
+          'div',
+          { className: 'dsh-paste-dock-row-hint' },
+          tr('单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。', {
+            p1: MAX_BYTES_CAP,
+          }) +
+            ' ' +
+            hint,
+        ),
+        note === ''
+          ? null
+          : React.createElement('div', { className: 'dsh-paste-dock-row-note' }, note),
+      ),
+      React.createElement(
+        'div',
+        { className: 'dsh-paste-dock-row-controls' },
+        failed
+          ? React.createElement(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-paste-dock-row-button',
+                onClick: () => {
+                  setNote('')
+                  setFailed(false)
+                  retry()
+                },
+              },
+              tr('重试'),
+            )
+          : null,
+        React.createElement('input', {
+          className: 'dsh-paste-dock-row-input',
+          type: 'number',
+          min: 1,
+          max: MAX_BYTES_CAP,
+          step: 1024,
+          value: draft,
+          disabled: !editable || busy,
+          'aria-label': tr('粘贴字节上限（字节）'),
+          onChange: (event: React.ChangeEvent<HTMLInputElement>) => setDraft(event.target.value),
+          onKeyDown: (event: React.KeyboardEvent) => {
+            if (event.key === 'Enter') submit()
+          },
+        }),
+        React.createElement(
+          'button',
+          {
+            type: 'button',
+            className: 'dsh-paste-dock-row-button',
+            disabled: !editable || busy,
+            onClick: submit,
+          },
+          tr('保存'),
+        ),
+        remote !== null && remote.maxBytesSource === 'user'
+          ? React.createElement(
+              'button',
+              {
+                type: 'button',
+                className: 'dsh-paste-dock-row-button',
+                disabled: busy,
+                onClick: () => write(null),
+              },
+              tr('恢复默认'),
+            )
+          : null,
+      ),
+    ),
+  )
+}
+
 // The settings-row explainer copy, kept beside its row: this is where a user
 // lands after dismissing (or never noticing) the one-shot hint.
 const SIDEBAR_ROW_TEXT =
@@ -337,6 +530,27 @@ export function mountSettingsRow(ctx: anyCtx): boolean {
     onLocaleChange(register)
     return () => dispose?.()
   })
+  // A DISTINCT id for the byte ceiling: same slot, next order.
+  ctx.effect(() => {
+    let dispose: (() => void) | undefined
+    const register = (): void => {
+      dispose?.()
+      dispose = slots.inject('settings.general.item', () =>
+        slots.register(
+          {
+            name: 'settings.general.item',
+            id: `${PACKAGE}:max-bytes`,
+            order: 31,
+            label: tr('粘贴字节上限'),
+          },
+          SettingsMaxBytesRow,
+        ),
+      )
+    }
+    register()
+    onLocaleChange(register)
+    return () => dispose?.()
+  })
   // A DISTINCT id: the same id at the same priority inside one list slot throws.
   ctx.effect(() => {
     let dispose: (() => void) | undefined
@@ -347,7 +561,7 @@ export function mountSettingsRow(ctx: anyCtx): boolean {
           {
             name: 'settings.general.item',
             id: `${PACKAGE}:sidebar`,
-            order: 31,
+            order: 32,
             label: tr('侧栏集成'),
           },
           SettingsSidebarRow,

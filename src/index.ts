@@ -224,13 +224,13 @@ function liveNumber(defaultValue: number) {
  * 0.1.5 let a plugin DECLARE a namespace (`settings.register`) and kept the user's
  * value in dsh's own settings document. 0.1.7 deleted that: it projects a form out
  * of THIS schema, writes the edited field back into the profile patch, and hands
- * the plugin a LIVE box it reads with `.get()`. `minChars` is the knob the General
- * row edits, so it is the volatile one; `maxBytes` stays ordinary config (row file
- * plus restart).
+ * the plugin a LIVE box it reads with `.get()`. `minChars` AND `maxBytes` are the
+ * two knobs the General rows edit, so both are live; both keep a user layer in
+ * the settings document and a deployment layer here (see MAX_BYTES_FIELD).
  */
 export const Config = z.object({
   minChars: liveNumber(MIN_CHARS_DEFAULT),
-  maxBytes: z.number().default(MAX_PASTE_BYTES),
+  maxBytes: liveNumber(MAX_PASTE_BYTES),
   // Deployment defaults for the client's two display switches (see the constants
   // above). Ordinary fields on purpose: only `minChars` is user-editable live, and
   // these reach the browser as plain values, not live boxes.
@@ -277,6 +277,10 @@ export interface PasteStoreConfig {
   maxBytes: number
   /** Which layer the effective `minChars` came from. */
   minCharsSource: 'user' | 'deployment'
+  /** Which layer the effective `maxBytes` came from. */
+  maxBytesSource: 'user' | 'deployment'
+  /** Deployment default byte ceiling, so the row can say what "reset" returns to. */
+  deploymentMaxBytes: number
   /** The deployment default, so the row can say what "reset" returns to. */
   deploymentMinChars: number
   /** False when this deployment has no settings provider, so nothing can be stored. */
@@ -376,13 +380,22 @@ export const PASTE_SETTINGS_NAMESPACE = 'dsh-paste-dock'
 /** Field inside {@link PASTE_SETTINGS_NAMESPACE} carrying the user's threshold. */
 export const MIN_CHARS_FIELD = 'minChars'
 
+/** Field inside {@link PASTE_SETTINGS_NAMESPACE} carrying the user's byte ceiling. */
+export const MAX_BYTES_FIELD = 'maxBytes'
+
 /**
  * Durable user layer, deliberately `required(false)`: an absent field means "the
  * user never overrode this", which is exactly what keeps `cordis.patch.yml` the
- * deployment default instead of being shadowed by a schema default.
+ * deployment default instead of being shadowed by a schema default. `maxBytes` is
+ * bounded by the same hard ceiling as the plugin config so a hand-edited settings
+ * document cannot raise it past {@link MAX_PASTE_BYTES_CAP}.
  */
 export const PasteSettingsSchema = z.object({
   [MIN_CHARS_FIELD]: z.natural().min(1).required(false),
+  // Integer-ness is enforced by resolveMaxBytes on the write path; schemastery's
+  // number schema here only bounds the range so a hand-edited document cannot go
+  // past the hard ceiling.
+  [MAX_BYTES_FIELD]: z.number().min(1).max(MAX_PASTE_BYTES_CAP).required(false),
 })
 
 /**
@@ -416,6 +429,31 @@ export function effectiveMinChars(
     typeof value === 'number' && Number.isInteger(value) && value > 0
   if (usable(stored)) return { minChars: stored, source: 'user' }
   return { minChars: usable(deployment) ? deployment : MIN_CHARS_DEFAULT, source: 'deployment' }
+}
+
+/**
+ * Combine the two `maxBytes` layers with the same user-wins/deployment-fallback
+ * rule as {@link effectiveMinChars}, plus the hard ceiling. A hand-edited or
+ * stale settings value above the cap is ignored rather than trusted — one
+ * oversized ceiling would reintroduce the very memory-exhaustion vector this
+ * knob exists to bound.
+ */
+export function effectiveMaxBytes(
+  stored: unknown,
+  deployment: unknown,
+): { maxBytes: number; source: 'user' | 'deployment' } {
+  const usable = (value: unknown): value is number => {
+    try {
+      return resolveMaxBytes(value) === value
+    } catch {
+      return false
+    }
+  }
+  if (usable(stored)) return { maxBytes: stored as number, source: 'user' }
+  return {
+    maxBytes: usable(deployment) ? (deployment as number) : MAX_PASTE_BYTES,
+    source: 'deployment',
+  }
 }
 
 /**
@@ -764,6 +802,11 @@ class PasteStoreService extends TypertRemoteService {
     return this.knob(this.pluginConfig.minChars, resolveMinChars, MIN_CHARS_DEFAULT)
   }
 
+  /** The deployment default byte ceiling, as configured right now. */
+  private deploymentMaxBytes(): number {
+    return this.knob(this.pluginConfig.maxBytes, resolveMaxBytes, MAX_PASTE_BYTES)
+  }
+
   /** Where pastes land, as configured right now (see resolvePasteDir). */
   private pasteDir(): PasteDir | undefined {
     try {
@@ -782,9 +825,32 @@ class PasteStoreService extends TypertRemoteService {
     }
   }
 
-  /** The byte ceiling for one paste, as configured right now. */
+  /**
+   * The EFFECTIVE byte ceiling right now: the user's Settings value wins over
+   * the deployment default in cordis.patch.yml. Every enforcement point (RPC
+   * service + model tool) goes through {@link effectiveMaxBytes} so a value
+   * saved in Settings applies to the very next paste with no restart.
+   *
+   * Kept as one authority — a second `liveMaxBytesOf(pluginConfig.maxBytes)`
+   * here would silently ignore the user layer and reintroduce the drift this
+   * knob was split to remove.
+   */
   private maxBytes(): number {
-    return liveMaxBytesOf(this.pluginConfig.maxBytes)
+    return this.effectiveMaxBytes().maxBytes
+  }
+
+  /** The effective byte ceiling together with the layer it came from. */
+  private effectiveMaxBytes(): { maxBytes: number; source: 'user' | 'deployment' } {
+    return effectiveMaxBytes(this.settingsValue()?.[MAX_BYTES_FIELD], this.deploymentMaxBytes())
+  }
+
+  /**
+   * Public read of the same effective ceiling for the `save_paste` tool, which
+   * lives in `apply()` and has no service object of its own. One authority — the
+   * tool and the RPC service must never enforce two different numbers.
+   */
+  maxBytesForTool(): number {
+    return this.maxBytes()
   }
 
   /**
@@ -848,10 +914,13 @@ class PasteStoreService extends TypertRemoteService {
   /** Build the wire payload the browser reads (and re-reads after every write). */
   private config(): PasteStoreConfig {
     const { minChars, source } = this.effective()
+    const byte = this.effectiveMaxBytes()
     return {
       minChars,
-      maxBytes: this.maxBytes(),
+      maxBytes: byte.maxBytes,
       minCharsSource: source,
+      maxBytesSource: byte.source,
+      deploymentMaxBytes: this.deploymentMaxBytes(),
       deploymentMinChars: this.deploymentMinChars(),
       canConfigure: this.canConfigure(),
       chipBadge: this.flag(this.pluginConfig.chipBadge, CHIP_BADGE_DEFAULT),
@@ -890,6 +959,29 @@ class PasteStoreService extends TypertRemoteService {
     } else {
       // Same validation as the row config, so both entry points reject identically.
       await settings.update(PASTE_SETTINGS_NAMESPACE, { [MIN_CHARS_FIELD]: resolveMinChars(value) })
+    }
+    return this.config()
+  }
+
+  /**
+   * Store the user's byte ceiling, or clear it (`null`) back to the deployment
+   * value. Path-addressed `unset` for the same reason as {@link setMinChars}:
+   * it removes exactly our own field, never the whole namespace. Validation goes
+   * through {@link resolveMaxBytes}, so the hard ceiling ({@link MAX_PASTE_BYTES_CAP})
+   * holds on this write path too — an oversized value is refused, not silently
+   * clamped, exactly like the row-config path.
+   */
+  async setMaxBytes(value: number | null): Promise<PasteStoreConfig> {
+    const settings = this.settings()
+    if (settings === undefined) {
+      throw new Error(
+        'pasteStore.setMaxBytes: this deployment has no settings provider, so the preference cannot be stored — set maxBytes in cordis.patch.yml and restart dsh instead',
+      )
+    }
+    if (value === null) {
+      await settings.mutate(PASTE_SETTINGS_NAMESPACE, [{ op: 'unset', path: [MAX_BYTES_FIELD] }])
+    } else {
+      await settings.update(PASTE_SETTINGS_NAMESPACE, { [MAX_BYTES_FIELD]: resolveMaxBytes(value) })
     }
     return this.config()
   }
@@ -972,7 +1064,13 @@ export function apply(ctx: Context, config: PluginConfigLike = {}) {
     }
   })
 
-  new PasteStoreService(ctx, config)
+  const pasteStore = new PasteStoreService(ctx, config)
+
+  // The save_paste tool has no service object of its own, but it must enforce the
+  // SAME effective ceiling as the RPC service — including the user's Settings
+  // layer. Keep one instance and read its authority at execute time, so a value
+  // saved in Settings applies to the very next tool call with no restart.
+  const toolMaxBytes = (): number => pasteStore.maxBytesForTool()
 
   ctx.tools.register(
     defineTool({
@@ -1043,8 +1141,10 @@ export function apply(ctx: Context, config: PluginConfigLike = {}) {
           )
         }
         // Re-read HERE instead of reusing the boot-time snapshot: a config/settings
-        // write lands in this same object while dsh keeps running, and the tool must
-        // enforce exactly what the service enforces. Same authority (liveMaxBytesOf).
+        // write lands while dsh keeps running, and the tool must enforce exactly
+        // what the RPC service enforces — INCLUDING the user's Settings layer,
+        // which is why this reads the service's effective authority rather than
+        // just liveMaxBytesOf(config.maxBytes) (the deployment layer only).
         // Same live-read rule as maxBytes: the configured directory and retention
         // are read HERE, so a config edit applies to the next tool call.
         let toolDirSpec: PasteDir | undefined
@@ -1067,7 +1167,7 @@ export function apply(ctx: Context, config: PluginConfigLike = {}) {
             dir,
             args.text,
             new Date(),
-            liveMaxBytesOf(config.maxBytes),
+            toolMaxBytes(),
             args.label,
             toolDirSpec,
             toolRetainDays,

@@ -11,6 +11,22 @@ export const PACKAGE = 'dsh-paste-dock'
 
 /** FALLBACK ONLY — the host owns the threshold over `pasteStore/getConfig`. */
 export const DEFAULT_MIN_CHARS = 500
+/**
+ * FALLBACK ONLY — byte ceiling for one paste, mirrored from the host's
+ * MAX_PASTE_BYTES. The host is authoritative over `pasteStore/getConfig`; this
+ * only guards the window before that answer lands. Used by the paste-size
+ * pre-check so an oversized chunk is rejected WITHOUT ever being echoed back
+ * into the composer (which is what drove memory to 99% in issue #3).
+ */
+export const DEFAULT_MAX_BYTES = 1024 * 1024
+/**
+ * Independent ceiling for echoing a FAILED paste back into the composer. Even if
+ * an operator raises `maxBytes` to 64 MiB, a save failure must never dump tens of
+ * millions of UTF-16 code units into the Lexical draft — that is the memory
+ * death spiral from issue #3. Above this, the failure toast tells the user the
+ * content is still on the clipboard instead of re-inserting it.
+ */
+export const SAFE_ECHO_CHARS = 1024 * 1024
 /** FALLBACK ONLY — same contract as the threshold. */
 export const DEFAULT_CHIP_BADGE = true
 /** FALLBACK ONLY — same contract as the threshold. */
@@ -99,6 +115,8 @@ export type anyCtx = any
 export const shared = {
   /** Live threshold the paste listener reads (host authority, fallback above). */
   minChars: DEFAULT_MIN_CHARS,
+  /** Live byte ceiling for one paste (host authority, fallback above). */
+  maxBytes: DEFAULT_MAX_BYTES,
   /** True: the draft chip renders as the minimal `📄` badge. */
   chipBadge: DEFAULT_CHIP_BADGE,
   /** False: the dock slot renders nothing (saving itself is unaffected). */

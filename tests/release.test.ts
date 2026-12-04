@@ -31,11 +31,13 @@ import {
   resolveFlag,
   resolveMinChars,
   effectiveMinChars,
+  effectiveMaxBytes,
   readSettings,
   readLiveValue,
   PasteSettingsSchema,
   PASTE_SETTINGS_NAMESPACE,
   MIN_CHARS_FIELD,
+  MAX_BYTES_FIELD,
   MAX_PASTE_BYTES,
   MAX_PASTE_BYTES_CAP,
   MIN_CHARS_DEFAULT,
@@ -2146,7 +2148,16 @@ describe('V6 · 0.1.22 — both entry points use one ceiling (HD6)', () => {
     const src = indexSrc()
     const start = src.indexOf('private maxBytes()')
     const body = src.slice(start, start + 200)
-    assert.match(body, /return liveMaxBytesOf\(this\.pluginConfig\.maxBytes\)/)
+    // HD6 originally wanted liveMaxBytesOf(pluginConfig.maxBytes); 0.2.5 added
+    // the user Settings layer, so the authority is now effectiveMaxBytes() —
+    // which STILL funnels the deployment value through resolveMaxBytes via
+    // deploymentMaxBytes(). One authority, not two.
+    assert.match(body, /return this\.effectiveMaxBytes\(\)\.maxBytes/)
+    assert.match(
+      src,
+      /maxBytesForTool\(\): number \{\s*return this\.maxBytes\(\)/,
+      'the tool reads the same authority',
+    )
     assert.doesNotMatch(body, /this\.knob\(/, 'the duplicate reading was the drift itself')
   })
 })
@@ -2341,7 +2352,7 @@ describe('V10 · 0.1.26 — the settings row survives a stalled read (#30)', () 
     )
     assert.equal(
       (src.match(/disabled: !editable \|\| busy/g) ?? []).length,
-      2,
+      4,
       'input + save still lock while a write is in flight',
     )
   })
@@ -2567,5 +2578,101 @@ describe('V12 · 0.1.28 — there is a way to paste raw (spill#1)', () => {
       'a kill switch nobody can find is not a kill switch — document it in the patch',
     )
     assert.match(yml, /intercepts NOTHING|不再拦截/)
+  })
+})
+
+describe('V13 · issue #3 — maxBytes user-tunable + oversized paste never echoed back', () => {
+  const host = () => readFileSync(join(PKG_ROOT, 'src', 'index.ts'), 'utf8')
+  const client = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'index.ts'), 'utf8')
+  const sharedSrc = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'shared.ts'), 'utf8')
+  const wire = () => readFileSync(join(PKG_ROOT, 'src', 'typert.host.ts'), 'utf8')
+  const settings = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'settings.ts'), 'utf8')
+
+  test('effectiveMaxBytes: user wins, deployment fallback, cap enforced, junk ignored', () => {
+    assert.deepEqual(effectiveMaxBytes(2048, 1024), { maxBytes: 2048, source: 'user' })
+    assert.deepEqual(effectiveMaxBytes(undefined, 4096), { maxBytes: 4096, source: 'deployment' })
+    assert.deepEqual(effectiveMaxBytes(undefined, undefined), {
+      maxBytes: MAX_PASTE_BYTES,
+      source: 'deployment',
+    })
+    // above the hard cap is ignored, never trusted
+    assert.equal(effectiveMaxBytes(MAX_PASTE_BYTES_CAP + 1, 1024).maxBytes, 1024)
+    assert.equal(effectiveMaxBytes(0, 1024).maxBytes, 1024)
+    assert.equal(effectiveMaxBytes(1.5, 1024).maxBytes, 1024)
+    assert.equal(effectiveMaxBytes('2048', 1024).maxBytes, 1024)
+  })
+
+  test('MAX_BYTES_FIELD is a distinct user-layer field, bounded by the hard cap', () => {
+    assert.equal(MAX_BYTES_FIELD, 'maxBytes')
+    assert.notEqual(MAX_BYTES_FIELD, MIN_CHARS_FIELD)
+    // PasteSettingsSchema is a schemastery schema (no .parse()); assert the
+    // bounded declaration in source instead of runtime-parsing it.
+    assert.match(
+      host(),
+      /\[MAX_BYTES_FIELD\]: z\.number\(\)\.min\(1\)\.max\(MAX_PASTE_BYTES_CAP\)\.required\(false\)/,
+      'the user field must be bounded by the hard ceiling',
+    )
+  })
+
+  test('host exposes setMaxBytes on the wire + config carries both source fields', () => {
+    assert.match(host(), /async setMaxBytes\(value: number \| null\): Promise<PasteStoreConfig>/)
+    assert.match(host(), /op: 'unset', path: \[MAX_BYTES_FIELD\]/)
+    assert.match(host(), /maxBytesSource: byte\.source/)
+    assert.match(host(), /deploymentMaxBytes: this\.deploymentMaxBytes\(\)/)
+    assert.match(wire(), /id: 'dsh-paste-dock#pasteStore\/setMaxBytes'/)
+    assert.match(wire(), /method: 'setMaxBytes'/)
+    assert.match(wire(), /maxBytesSource: z\.enum\(\['user', 'deployment'\]\)/)
+    assert.match(wire(), /deploymentMaxBytes: z\.number\(\)/)
+  })
+
+  test('the save_paste tool reads the SAME effective authority as the RPC service', () => {
+    assert.match(host(), /const toolMaxBytes = \(\): number => pasteStore\.maxBytesForTool\(\)/)
+    const src = host()
+    const toolAt = src.indexOf("name: 'save_paste'")
+    const body = src.slice(toolAt)
+    assert.match(body, /toolMaxBytes\(\)/, 'the tool must not use a boot snapshot')
+    assert.doesNotMatch(body, /savePasteTo\(dir, args\.text, new Date\(\), liveMaxBytesOf/)
+  })
+
+  test('an oversized paste is rejected BEFORE any RPC and NEVER echoed into the composer', () => {
+    const src = client()
+    const pre = src.indexOf('Issue #3 — a paste far above')
+    const rpcAt = src.indexOf('savePaste(connection, sessionId, text)', pre)
+    assert.ok(pre > 0, 'the pre-check must exist')
+    assert.ok(rpcAt > pre, 'the pre-check must run before the save RPC')
+    const block = src.slice(pre, rpcAt)
+    assert.match(block, /text\.length > shared\.maxBytes/, 'byte ceiling is enforced client-side')
+    assert.match(block, /event\.preventDefault\(\)/, 'native paste is stopped too')
+    assert.match(block, /return/, 'the handler exits before touching the composer')
+    assert.doesNotMatch(
+      block,
+      /insertTextAtCaret/,
+      'no echo of the oversized chunk — that was the memory spiral',
+    )
+  })
+
+  test('the failure fallback has an INDEPENDENT echo cap (maxBytes can be raised safely)', () => {
+    const src = client()
+    assert.match(sharedSrc(), /export const SAFE_ECHO_CHARS = 1024 \* 1024/)
+    const catchAt = src.indexOf('paste save failed, falling back to raw text')
+    const block = src.slice(catchAt, catchAt + 1400)
+    assert.match(block, /text\.length > SAFE_ECHO_CHARS/, 'huge failed pastes are not re-inserted')
+    assert.match(
+      block,
+      /内容过大未回填输入框/,
+      'the user is told why nothing was inserted and that the clipboard keeps it',
+    )
+  })
+
+  test('the client adopts maxBytes from getConfig and the settings row writes setMaxBytes', () => {
+    const rpc = readFileSync(join(PKG_ROOT, 'src', 'client', 'rpc.ts'), 'utf8')
+    assert.match(rpc, /shared\.maxBytes = remote\.maxBytes/)
+    assert.match(rpc, /unusable maxBytes/)
+    assert.match(sharedSrc(), /maxBytes: DEFAULT_MAX_BYTES/)
+    assert.match(settings(), /pasteStore\/setMaxBytes/)
+    assert.match(settings(), /粘贴字节上限/)
+    assert.match(settings(), /MAX_BYTES_CAP/)
+    const en = readFileSync(join(PKG_ROOT, 'src', 'client', 'locales', 'en.ts'), 'utf8')
+    assert.match(en, /Paste byte limit/)
   })
 })

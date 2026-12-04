@@ -87,6 +87,22 @@ export function applyRemoteConfig(remote: Record<string, unknown>, origin: strin
   // threshold: a payload with a bad minChars still carries usable booleans,
   // and a boolean must never be rejected just because the number was off.
   // Anything but a real boolean keeps the previous value (the fallback above).
+  // The byte ceiling fails INDEPENDENTLY of minChars: a payload with a bad char
+  // threshold still carries the authoritative maxBytes the size pre-check needs.
+  // Refuse a missing/non-positive value rather than trusting it — the fallback
+  // default is the safe ceiling (issue #3: no echo of an oversized paste).
+  if (
+    typeof remote.maxBytes === 'number' &&
+    Number.isInteger(remote.maxBytes) &&
+    remote.maxBytes > 0 &&
+    remote.maxBytes <= 64 * 1024 * 1024
+  ) {
+    shared.maxBytes = remote.maxBytes
+  } else {
+    console.warn(
+      `[${PACKAGE}] ${origin} sent an unusable maxBytes (${JSON.stringify(remote.maxBytes)}) — keeping the ${shared.maxBytes}-byte ceiling`,
+    )
+  }
   if (typeof remote.chipBadge === 'boolean') shared.chipBadge = remote.chipBadge
   if (typeof remote.dock === 'boolean') shared.dockEnabled = remote.dock
   if (typeof remote.alwaysRaw === 'boolean') shared.alwaysRaw = remote.alwaysRaw
