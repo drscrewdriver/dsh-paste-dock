@@ -53,6 +53,10 @@ const getConfigResult$schema = z.object({
   // at the wire boundary — anything could pass and the client's two branches
   // would silently fall through to 'deployment'.
   minCharsSource: z.enum(['user', 'deployment']),
+  // Same union for the byte ceiling, so the maxBytes settings row can tell the
+  // user whether the value is their own or the deployment default.
+  maxBytesSource: z.enum(['user', 'deployment']),
+  deploymentMaxBytes: z.number(),
   deploymentMinChars: z.number(),
   canConfigure: z.boolean(),
   // Display switches, resolved host-side (defaults applied before this point) —
@@ -124,6 +128,24 @@ export const TYPERT = {
       ],
       // The write returns the NEW effective config, so one round trip refreshes
       // the row and the live paste threshold together.
+      result: codecOf('dsh-paste-dock/types#PasteStoreConfig', getConfigResult$schema),
+      sourceLocation: { file: 'src/index.ts', line: 1, column: 1 },
+    },
+    {
+      id: 'dsh-paste-dock#pasteStore/setMaxBytes',
+      service: 'pasteStore',
+      namespace: 'pasteStore',
+      method: 'setMaxBytes',
+      invocation: { kind: 'direct' },
+      // One byte ceiling or null to clear, same shape as setMinChars — a number|null.
+      parameters: [
+        {
+          name: 'value',
+          wire: 'value',
+          source: 'json',
+          codec: codecOf('dsh-paste-dock/types#SetMaxBytesValue', setMinCharsValue$schema),
+        },
+      ],
       result: codecOf('dsh-paste-dock/types#PasteStoreConfig', getConfigResult$schema),
       sourceLocation: { file: 'src/index.ts', line: 1, column: 1 },
     },

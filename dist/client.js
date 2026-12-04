@@ -36,6 +36,22 @@ react = __toESM(react, 1);
 const PACKAGE = "dsh-paste-dock";
 /** FALLBACK ONLY — the host owns the threshold over `pasteStore/getConfig`. */
 const DEFAULT_MIN_CHARS = 500;
+/**
+* FALLBACK ONLY — byte ceiling for one paste, mirrored from the host's
+* MAX_PASTE_BYTES. The host is authoritative over `pasteStore/getConfig`; this
+* only guards the window before that answer lands. Used by the paste-size
+* pre-check so an oversized chunk is rejected WITHOUT ever being echoed back
+* into the composer (which is what drove memory to 99% in issue #3).
+*/
+const DEFAULT_MAX_BYTES = 1048576;
+/**
+* Independent ceiling for echoing a FAILED paste back into the composer. Even if
+* an operator raises `maxBytes` to 64 MiB, a save failure must never dump tens of
+* millions of UTF-16 code units into the Lexical draft — that is the memory
+* death spiral from issue #3. Above this, the failure toast tells the user the
+* content is still on the clipboard instead of re-inserting it.
+*/
+const SAFE_ECHO_CHARS = 1048576;
 /** FALLBACK ONLY — same contract as the threshold. */
 const DEFAULT_CHIP_BADGE = true;
 /** FALLBACK ONLY — same contract as the threshold. */
@@ -59,6 +75,8 @@ const SERIALIZE_TIMEOUT_MS = 5e3;
 const shared = {
 	/** Live threshold the paste listener reads (host authority, fallback above). */
 	minChars: 500,
+	/** Live byte ceiling for one paste (host authority, fallback above). */
+	maxBytes: DEFAULT_MAX_BYTES,
 	/** True: the draft chip renders as the minimal `📄` badge. */
 	chipBadge: true,
 	/** False: the dock slot renders nothing (saving itself is unaffected). */
@@ -660,7 +678,15 @@ const en = {
 	"已保存为 {p1}（{p2} 字符）": "Saved as {p1} ({p2} characters)",
 	"已保存为 {p1}（{p2} 字符），但界面更新失败——文件在，可从侧栏打开": "Saved as {p1} ({p2} characters), but updating the UI failed — the file is there, open it from the sidebar",
 	"大段粘贴保存失败，已按原样粘贴回输入框": "Failed to save the large paste; pasted it back into the input as-is",
-	"大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试": "Failed to save the large paste and could not insert it back into the input — the content is still on the clipboard, press Ctrl+V to retry"
+	"大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试": "Failed to save the large paste and could not insert it back into the input — the content is still on the clipboard, press Ctrl+V to retry",
+	粘贴字节上限: "Paste byte limit",
+	"单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。": "A single paste above this byte count is refused with a notice and never echoed into the input; cap {p1} bytes.",
+	"当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 maxBytes 并重启 dsh": "This dsh cannot save the value in the UI — edit maxBytes in cordis.patch.yml and restart dsh",
+	"已自定义；部署默认值 {p1} 字节（cordis.patch.yml）": "Customized; deployment default {p1} bytes (cordis.patch.yml)",
+	"请输入正整数（字节，上限 {p1}）": "Enter a positive integer (bytes, cap {p1})",
+	"粘贴字节上限（字节）": "Paste byte limit (bytes)",
+	"粘贴内容过大（{p1} 字符，上限 {p2} 字节），未写入输入框——内容仍在剪贴板，可调大字节上限或用 save_paste 保存": "Paste too large ({p1} chars, cap {p2} bytes) — not written into the input; content is still on the clipboard. Raise the byte limit or use save_paste.",
+	"大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径": "Failed to save the large paste; too large to echo back — content is still on the clipboard. Raise the byte limit or use save_paste and reference the path."
 };
 
 //#endregion
@@ -1071,6 +1097,8 @@ function applyRemoteConfig(remote, origin) {
 		shared.minChars = remote.minChars;
 		usable = true;
 	} else console.warn(`[${PACKAGE}] ${origin} sent an unusable minChars (${JSON.stringify(remote.minChars)}) — keeping the ${shared.minChars}-char threshold`);
+	if (typeof remote.maxBytes === "number" && Number.isInteger(remote.maxBytes) && remote.maxBytes > 0 && remote.maxBytes <= 67108864) shared.maxBytes = remote.maxBytes;
+	else console.warn(`[${PACKAGE}] ${origin} sent an unusable maxBytes (${JSON.stringify(remote.maxBytes)}) — keeping the ${shared.maxBytes}-byte ceiling`);
 	if (typeof remote.chipBadge === "boolean") shared.chipBadge = remote.chipBadge;
 	if (typeof remote.dock === "boolean") shared.dockEnabled = remote.dock;
 	if (typeof remote.alwaysRaw === "boolean") shared.alwaysRaw = remote.alwaysRaw;
@@ -1521,6 +1549,8 @@ const ROW_CSS = [
 	"background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.16));color:inherit}",
 	".dsh-paste-dock-row-button:disabled{opacity:.5;cursor:default}"
 ].join("");
+/** Hard ceiling mirrored from the host's MAX_PASTE_BYTES_CAP (64 MiB). */
+const MAX_BYTES_CAP = 67108864;
 /** One line explaining where the effective value comes from, and what blocks saving. */
 function thresholdHint(remote) {
 	if (remote === null) return tr("正在读取 host 配置…");
@@ -1654,6 +1684,115 @@ function SettingsMinCharsRow() {
 		}
 	}));
 }
+/**
+* The byte-ceiling row. Structurally the twin of SettingsMinCharsRow (same
+* cached-first read, same bounded retry, same write-through-RPC discipline), but
+* for `maxBytes` — the ceiling at which an oversized paste is refused instead
+* of dumped into the composer. Raising it lets bigger pastes be saved as files;
+* the hard cap (64 MiB) still applies so issue #3's memory spiral cannot return.
+*/
+function SettingsMaxBytesRow() {
+	useLocaleRevision();
+	const [remote, setRemote] = react.useState(shared.configCache ?? null);
+	const [draft, setDraft] = react.useState(() => shared.configCache === null ? "" : String(shared.configCache.maxBytes));
+	const [note, setNote] = react.useState("");
+	const [busy, setBusy] = react.useState(false);
+	const [failed, setFailed] = react.useState(false);
+	const [attempt, retry] = react.useReducer((n) => n + 1, 0);
+	const adopt = react.useCallback((next, message) => {
+		setRemote(next);
+		setDraft(String(next.maxBytes));
+		setNote(message);
+		setFailed(false);
+		applyRemoteConfig(next, "settings");
+	}, []);
+	react.useEffect(() => {
+		if (shared.connection === null) {
+			setNote(tr("connection 未就绪 —— 刷新页面后重试"));
+			setFailed(true);
+			return;
+		}
+		const controller = new AbortController();
+		const retryTimers = [];
+		const cancelRetries = () => {
+			for (const timer of retryTimers) clearTimeout(timer);
+			retryTimers.length = 0;
+		};
+		let cancelled = false;
+		const oneAttempt = (index) => {
+			fetchHostConfig(shared.connection, controller.signal).then((payload) => {
+				if (cancelled) return;
+				adopt(payload, "");
+			}).catch((reason) => {
+				if (cancelled) return;
+				if (index < RETRY_DELAYS_MS.length) {
+					retryTimers.push(setTimeout(() => oneAttempt(index + 1), RETRY_DELAYS_MS[index]));
+					setNote(tr("读取 host 配置失败，正在重试（{p1}/{p2}）…", {
+						p1: index + 1,
+						p2: RETRY_DELAYS_MS.length
+					}));
+					return;
+				}
+				setNote(readableConfigError(reason));
+				setFailed(true);
+			});
+		};
+		oneAttempt(0);
+		return () => {
+			cancelled = true;
+			cancelRetries();
+			controller.abort();
+		};
+	}, [adopt, attempt]);
+	const write = (value) => {
+		if (shared.connection === null) return;
+		setBusy(true);
+		setNote("");
+		callPasteStore(shared.connection, "pasteStore/setMaxBytes", { value }, 5e3).then((payload) => adopt(payload, value === null ? tr("已恢复部署默认值") : tr("已保存，立即生效"))).catch((reason) => setNote(tr("保存失败：") + reason.message)).finally(() => setBusy(false));
+	};
+	const editable = remote !== null && remote.canConfigure !== false;
+	const submit = () => {
+		const parsed = Number(draft);
+		if (!Number.isInteger(parsed) || parsed <= 0 || parsed > MAX_BYTES_CAP) {
+			setNote(tr("请输入正整数（字节，上限 {p1}）", { p1: MAX_BYTES_CAP }));
+			return;
+		}
+		write(parsed);
+	};
+	const hint = remote === null ? tr("正在读取 host 配置…") : remote.canConfigure === false ? tr("当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 maxBytes 并重启 dsh") : remote.maxBytesSource === "user" ? tr("已自定义；部署默认值 {p1} 字节（cordis.patch.yml）", { p1: remote.deploymentMaxBytes }) : tr("跟随 cordis.patch.yml 的部署默认值");
+	return react.createElement("div", { className: "dsh-paste-dock-entry" }, react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, tr("粘贴字节上限")), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, tr("单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。", { p1: MAX_BYTES_CAP }) + " " + hint), note === "" ? null : react.createElement("div", { className: "dsh-paste-dock-row-note" }, note)), react.createElement("div", { className: "dsh-paste-dock-row-controls" }, failed ? react.createElement("button", {
+		type: "button",
+		className: "dsh-paste-dock-row-button",
+		onClick: () => {
+			setNote("");
+			setFailed(false);
+			retry();
+		}
+	}, tr("重试")) : null, react.createElement("input", {
+		className: "dsh-paste-dock-row-input",
+		type: "number",
+		min: 1,
+		max: MAX_BYTES_CAP,
+		step: 1024,
+		value: draft,
+		disabled: !editable || busy,
+		"aria-label": tr("粘贴字节上限（字节）"),
+		onChange: (event) => setDraft(event.target.value),
+		onKeyDown: (event) => {
+			if (event.key === "Enter") submit();
+		}
+	}), react.createElement("button", {
+		type: "button",
+		className: "dsh-paste-dock-row-button",
+		disabled: !editable || busy,
+		onClick: submit
+	}, tr("保存")), remote !== null && remote.maxBytesSource === "user" ? react.createElement("button", {
+		type: "button",
+		className: "dsh-paste-dock-row-button",
+		disabled: busy,
+		onClick: () => write(null)
+	}, tr("恢复默认")) : null)));
+}
 const SIDEBAR_ROW_TEXT = "未检测到 dsh-better-sidebar —— 装它后点粘贴卡片会用它的编辑器打开并可直接编辑 pastes/ 文件；dsh 自带的侧栏只能浏览，不能改。";
 function SettingsSidebarRow() {
 	react.useSyncExternalStore(subscribeSidebar, readSidebar);
@@ -1697,8 +1836,23 @@ function mountSettingsRow(ctx) {
 			dispose?.();
 			dispose = slots.inject("settings.general.item", () => slots.register({
 				name: "settings.general.item",
-				id: `${PACKAGE}:sidebar`,
+				id: `${PACKAGE}:max-bytes`,
 				order: 31,
+				label: tr("粘贴字节上限")
+			}, SettingsMaxBytesRow));
+		};
+		register();
+		onLocaleChange(register);
+		return () => dispose?.();
+	});
+	ctx.effect(() => {
+		let dispose;
+		const register = () => {
+			dispose?.();
+			dispose = slots.inject("settings.general.item", () => slots.register({
+				name: "settings.general.item",
+				id: `${PACKAGE}:sidebar`,
+				order: 32,
 				label: tr("侧栏集成")
 			}, SettingsSidebarRow));
 		};
@@ -1758,6 +1912,16 @@ function apply(ctx) {
 		if (!clipboard) return;
 		const text = clipboard.getData("text/plain");
 		if (!text || text.length < shared.minChars) return;
+		if (text.length > shared.maxBytes) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			console.warn(`[${PACKAGE}] paste rejected: ${text.length} chars exceeds the ${shared.maxBytes}-byte ceiling — not echoing it back into the composer (issue #3)`);
+			safeToast(tr("粘贴内容过大（{p1} 字符，上限 {p2} 字节），未写入输入框——内容仍在剪贴板，可调大字节上限或用 save_paste 保存", {
+				p1: text.length,
+				p2: shared.maxBytes
+			}), "error");
+			return;
+		}
 		if (!sessions || !connection) {
 			console.warn(`[${PACKAGE}] sessions/connection services unavailable — large paste falls back to raw text (check dsh.client.inject in package.json, restart dsh, hard-refresh)`);
 			return;
@@ -1800,6 +1964,11 @@ function apply(ctx) {
 				return;
 			}
 			console.error(`[${PACKAGE}] paste save failed, falling back to raw text:`, error);
+			if (text.length > 1048576) {
+				console.warn(`[${PACKAGE}] failed paste is ${text.length} chars — not echoing it back (clipboard keeps it)`);
+				safeToast(tr("大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径"), "error");
+				return;
+			}
 			const inserted = insertTextAtCaret(target, text);
 			safeToast(inserted ? tr("大段粘贴保存失败，已按原样粘贴回输入框") : tr("大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试"), "error");
 		});
