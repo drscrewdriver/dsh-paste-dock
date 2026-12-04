@@ -54,14 +54,16 @@ export const en: Record<string, string> = {
     'Failed to save the large paste and could not insert it back into the input — the content is still on the clipboard, press Ctrl+V to retry',
 
   粘贴字节上限: 'Paste byte limit',
-  '单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。':
-    'A single paste above this byte count is refused with a notice and never echoed into the input; cap {p1} bytes.',
+  '单个粘贴超过该字节数时拒绝并给出提示，不回填输入框。可填纯字节数，或带单位 K / M（1K = 1024 字节，1M = 1048576 字节，可写小数如 1.5M）；上限 {p1}。':
+    'A single paste above this byte count is refused with a notice and never echoed into the input. Enter plain bytes, or a K / M suffix (1K = 1024 bytes, 1M = 1048576 bytes; decimals such as 1.5M are fine); cap {p1}.',
+  '当前 {p1}（{p2} 字节）。': 'Currently {p1} ({p2} bytes).',
   '当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 maxBytes 并重启 dsh':
     'This dsh cannot save the value in the UI — edit maxBytes in cordis.patch.yml and restart dsh',
   '已自定义；部署默认值 {p1} 字节（cordis.patch.yml）':
     'Customized; deployment default {p1} bytes (cordis.patch.yml)',
-  '请输入正整数（字节，上限 {p1}）': 'Enter a positive integer (bytes, cap {p1})',
-  '粘贴字节上限（字节）': 'Paste byte limit (bytes)',
+  '请输入字节数或带单位的值，如 2097152、512K、2M（上限 {p1}）':
+    'Enter a byte count, or a value with a K / M unit such as 2097152, 512K, 2M (cap {p1})',
+  '粘贴字节上限（字节或带 K/M 单位）': 'Paste byte limit (bytes, or with a K/M unit)',
   '粘贴内容过大（{p1} 字符，上限 {p2} 字节），未写入输入框——内容仍在剪贴板，可调大字节上限或用 save_paste 保存':
     'Paste too large ({p1} chars, cap {p2} bytes) — not written into the input; content is still on the clipboard. Raise the byte limit or use save_paste.',
   '大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径':

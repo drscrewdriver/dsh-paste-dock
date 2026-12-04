@@ -31,6 +31,60 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 let react = require("react");
 react = __toESM(react, 1);
 
+//#region src/size.ts
+/**
+* Hard ceiling for the byte limit, mirrored from the host's MAX_PASTE_BYTES_CAP
+* (64 MiB). Above this the host refuses to save at all, so the row must not
+* accept it either.
+*/
+const MAX_BYTES_CAP = 67108864;
+/** 1 KiB. K/M in this plugin are BINARY (1024-based), like every size it prints. */
+const KIB = 1024;
+const MIB = 1048576;
+/**
+* Parse a user-typed byte limit.
+*
+* Accepts a bare byte count (`1048576`) or a K/M-suffixed value (`512K`, `2M`,
+* `1.5M`, `2MiB`, `1,5M`). Case-insensitive, tolerant of spaces and underscores
+* between the number and the unit.
+*
+* Why the suffix exists: the row used to demand raw bytes, so "2 MiB" meant
+* typing 2097152 with the zeros counted by hand — and one missing zero silently
+* changed the limit by an order of magnitude.
+*
+* Returns null for anything unparseable, non-positive, not a whole number of
+* bytes after scaling, or above MAX_BYTES_CAP. Pure — the caller picks the
+* message; this never throws and never logs.
+*/
+function parseByteSize(raw) {
+	if (typeof raw !== "string") return null;
+	const cleaned = raw.trim().replace(/[\s_]/gu, "").replace(",", ".");
+	if (cleaned === "") return null;
+	const match = /^(\d+(?:\.\d+)?)(b|kb|kib|k|mb|mib|m)?$/iu.exec(cleaned);
+	if (match === null) return null;
+	const value = Number(match[1]);
+	if (!Number.isFinite(value) || value <= 0) return null;
+	const unit = (match[2] ?? "").toLowerCase();
+	const bytes = value * (unit === "" || unit === "b" ? 1 : unit.startsWith("k") ? KIB : MIB);
+	if (!Number.isSafeInteger(bytes) || bytes <= 0) return null;
+	return bytes <= 67108864 ? bytes : null;
+}
+/**
+* Render a byte limit back into the input's own grammar, so `adopt → draft`
+* never shows more precision than the value really has: whole MiB/KiB collapse
+* to `2M` / `512K`, anything else stays an exact byte count.
+*
+* Never rounds. A rounded display that the parser then re-reads would change
+* the user's limit on the next save.
+*/
+function formatByteSize(bytes) {
+	if (!Number.isSafeInteger(bytes) || bytes <= 0) return String(bytes);
+	if (bytes % MIB === 0) return `${bytes / MIB}M`;
+	if (bytes % KIB === 0) return `${bytes / KIB}K`;
+	return String(bytes);
+}
+
+//#endregion
 //#region src/client/shared.ts
 /** Console prefix and module-table id for the web client half. */
 const PACKAGE = "dsh-paste-dock";
@@ -708,11 +762,12 @@ const en = {
 	"大段粘贴保存失败，已按原样粘贴回输入框": "Failed to save the large paste; pasted it back into the input as-is",
 	"大段粘贴保存失败，也没能自动插回输入框——内容还在剪贴板，请手动 Ctrl+V 重试": "Failed to save the large paste and could not insert it back into the input — the content is still on the clipboard, press Ctrl+V to retry",
 	粘贴字节上限: "Paste byte limit",
-	"单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。": "A single paste above this byte count is refused with a notice and never echoed into the input; cap {p1} bytes.",
+	"单个粘贴超过该字节数时拒绝并给出提示，不回填输入框。可填纯字节数，或带单位 K / M（1K = 1024 字节，1M = 1048576 字节，可写小数如 1.5M）；上限 {p1}。": "A single paste above this byte count is refused with a notice and never echoed into the input. Enter plain bytes, or a K / M suffix (1K = 1024 bytes, 1M = 1048576 bytes; decimals such as 1.5M are fine); cap {p1}.",
+	"当前 {p1}（{p2} 字节）。": "Currently {p1} ({p2} bytes).",
 	"当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 maxBytes 并重启 dsh": "This dsh cannot save the value in the UI — edit maxBytes in cordis.patch.yml and restart dsh",
 	"已自定义；部署默认值 {p1} 字节（cordis.patch.yml）": "Customized; deployment default {p1} bytes (cordis.patch.yml)",
-	"请输入正整数（字节，上限 {p1}）": "Enter a positive integer (bytes, cap {p1})",
-	"粘贴字节上限（字节）": "Paste byte limit (bytes)",
+	"请输入字节数或带单位的值，如 2097152、512K、2M（上限 {p1}）": "Enter a byte count, or a value with a K / M unit such as 2097152, 512K, 2M (cap {p1})",
+	"粘贴字节上限（字节或带 K/M 单位）": "Paste byte limit (bytes, or with a K/M unit)",
 	"粘贴内容过大（{p1} 字符，上限 {p2} 字节），未写入输入框——内容仍在剪贴板，可调大字节上限或用 save_paste 保存": "Paste too large ({p1} chars, cap {p2} bytes) — not written into the input; content is still on the clipboard. Raise the byte limit or use save_paste.",
 	"大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径": "Failed to save the large paste; too large to echo back — content is still on the clipboard. Raise the byte limit or use save_paste and reference the path.",
 	"这个文件约 {p1} tokens，读取进对话会占用较多上下文（当前阈值 {p2}）——只是存成附件，不放心可直接引用路径处理": "This file is roughly {p1} tokens; reading it back into chat uses a lot of context (current notice threshold {p2}). It was only saved as an attachment — if unsure, just reference the path."
@@ -1505,7 +1560,7 @@ function extendedStarRow(neutral, d) {
 	line1.className = "dsh-star-foot-line";
 	const ver = d.createElement("span");
 	ver.className = "dsh-star-ver";
-	ver.textContent = "v0.2.5";
+	ver.textContent = "v0.2.6";
 	line1.appendChild(ver);
 	line1.appendChild(footDot(d));
 	line1.appendChild(footItem(d, "span", copy.ask));
@@ -1578,8 +1633,10 @@ const ROW_CSS = [
 	"background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.16));color:inherit}",
 	".dsh-paste-dock-row-button:disabled{opacity:.5;cursor:default}"
 ].join("");
-/** Hard ceiling mirrored from the host's MAX_PASTE_BYTES_CAP (64 MiB). */
-const MAX_BYTES_CAP = 67108864;
+/**
+* Hard ceiling: shared with the parser (`parseByteSize` refuses anything above
+* it), so the row's message and the parser's rejection can never disagree.
+*/
 /** One line explaining where the effective value comes from, and what blocks saving. */
 function thresholdHint(remote) {
 	if (remote === null) return tr("正在读取 host 配置…");
@@ -1723,14 +1780,17 @@ function SettingsMinCharsRow() {
 function SettingsMaxBytesRow() {
 	useLocaleRevision();
 	const [remote, setRemote] = react.useState(shared.configCache ?? null);
-	const [draft, setDraft] = react.useState(() => shared.configCache === null ? "" : String(shared.configCache.maxBytes));
+	const [draft, setDraft] = react.useState(() => {
+		const cached = shared.configCache?.maxBytes;
+		return typeof cached === "number" ? formatByteSize(cached) : "";
+	});
 	const [note, setNote] = react.useState("");
 	const [busy, setBusy] = react.useState(false);
 	const [failed, setFailed] = react.useState(false);
 	const [attempt, retry] = react.useReducer((n) => n + 1, 0);
 	const adopt = react.useCallback((next, message) => {
 		setRemote(next);
-		setDraft(String(next.maxBytes));
+		setDraft(formatByteSize(next.maxBytes));
 		setNote(message);
 		setFailed(false);
 		applyRemoteConfig(next, "settings");
@@ -1781,15 +1841,24 @@ function SettingsMaxBytesRow() {
 	};
 	const editable = remote !== null && remote.canConfigure !== false;
 	const submit = () => {
-		const parsed = Number(draft);
-		if (!Number.isInteger(parsed) || parsed <= 0 || parsed > MAX_BYTES_CAP) {
-			setNote(tr("请输入正整数（字节，上限 {p1}）", { p1: MAX_BYTES_CAP }));
+		const parsed = parseByteSize(draft);
+		if (parsed === null) {
+			setNote(tr("请输入字节数或带单位的值，如 2097152、512K、2M（上限 {p1}）", { p1: formatByteSize(MAX_BYTES_CAP) }));
 			return;
 		}
 		write(parsed);
 	};
 	const hint = remote === null ? tr("正在读取 host 配置…") : remote.canConfigure === false ? tr("当前 dsh 无法在界面保存该值 —— 请改 cordis.patch.yml 的 maxBytes 并重启 dsh") : remote.maxBytesSource === "user" ? tr("已自定义；部署默认值 {p1} 字节（cordis.patch.yml）", { p1: remote.deploymentMaxBytes }) : tr("跟随 cordis.patch.yml 的部署默认值");
-	return react.createElement("div", { className: "dsh-paste-dock-entry" }, react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, tr("粘贴字节上限")), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, tr("单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。", { p1: MAX_BYTES_CAP }) + " " + hint), note === "" ? null : react.createElement("div", { className: "dsh-paste-dock-row-note" }, note)), react.createElement("div", { className: "dsh-paste-dock-row-controls" }, failed ? react.createElement("button", {
+	/**
+	* The limit as it stands right now, in BOTH grammars. The row is the only
+	* place the number is editable, so it has to answer "what did 2M actually
+	* become?" without the user doing the multiplication.
+	*/
+	const effectiveLine = remote === null ? "" : tr("当前 {p1}（{p2} 字节）。", {
+		p1: formatByteSize(remote.maxBytes),
+		p2: remote.maxBytes
+	});
+	return react.createElement("div", { className: "dsh-paste-dock-entry" }, react.createElement("div", { className: "dsh-paste-dock-row" }, react.createElement("div", { className: "dsh-paste-dock-row-main" }, react.createElement("div", { className: "dsh-paste-dock-row-label" }, tr("粘贴字节上限")), react.createElement("div", { className: "dsh-paste-dock-row-hint" }, tr("单个粘贴超过该字节数时拒绝并给出提示，不回填输入框。可填纯字节数，或带单位 K / M（1K = 1024 字节，1M = 1048576 字节，可写小数如 1.5M）；上限 {p1}。", { p1: formatByteSize(MAX_BYTES_CAP) }) + " " + effectiveLine + " " + hint), note === "" ? null : react.createElement("div", { className: "dsh-paste-dock-row-note" }, note)), react.createElement("div", { className: "dsh-paste-dock-row-controls" }, failed ? react.createElement("button", {
 		type: "button",
 		className: "dsh-paste-dock-row-button",
 		onClick: () => {
@@ -1799,13 +1868,13 @@ function SettingsMaxBytesRow() {
 		}
 	}, tr("重试")) : null, react.createElement("input", {
 		className: "dsh-paste-dock-row-input",
-		type: "number",
-		min: 1,
-		max: MAX_BYTES_CAP,
-		step: 1024,
+		type: "text",
+		inputMode: "text",
+		spellCheck: false,
+		autoComplete: "off",
 		value: draft,
 		disabled: !editable || busy,
-		"aria-label": tr("粘贴字节上限（字节）"),
+		"aria-label": tr("粘贴字节上限（字节或带 K/M 单位）"),
 		onChange: (event) => setDraft(event.target.value),
 		onKeyDown: (event) => {
 			if (event.key === "Enter") submit();

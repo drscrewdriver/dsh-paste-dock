@@ -2,7 +2,14 @@
 // Both read and write go through our own pasteStore RPC, so the rows never
 // need the browser-side settings service.
 import * as React from 'react'
-import { PACKAGE, shared, type anyCtx } from './shared'
+import {
+  MAX_BYTES_CAP,
+  PACKAGE,
+  formatByteSize,
+  parseByteSize,
+  shared,
+  type anyCtx,
+} from './shared'
 import { applyRemoteConfig, callPasteStore, fetchHostConfig } from './rpc'
 import { subscribeSidebar, readSidebar } from './hint'
 import { mountStarRow } from './star-row-copy'
@@ -52,8 +59,10 @@ interface RemoteConfig {
   canConfigure?: boolean
 }
 
-/** Hard ceiling mirrored from the host's MAX_PASTE_BYTES_CAP (64 MiB). */
-const MAX_BYTES_CAP = 64 * 1024 * 1024
+/**
+ * Hard ceiling: shared with the parser (`parseByteSize` refuses anything above
+ * it), so the row's message and the parser's rejection can never disagree.
+ */
 
 /** One line explaining where the effective value comes from, and what blocks saving. */
 function thresholdHint(remote: RemoteConfig | null): string {
@@ -291,9 +300,10 @@ function SettingsMaxBytesRow() {
   const [remote, setRemote] = React.useState<RemoteConfig | null>(
     (shared.configCache as unknown as RemoteConfig | null) ?? null,
   )
-  const [draft, setDraft] = React.useState(() =>
-    shared.configCache === null ? '' : String(shared.configCache.maxBytes),
-  )
+  const [draft, setDraft] = React.useState(() => {
+    const cached = shared.configCache?.maxBytes
+    return typeof cached === 'number' ? formatByteSize(cached) : ''
+  })
   const [note, setNote] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [failed, setFailed] = React.useState(false)
@@ -301,7 +311,9 @@ function SettingsMaxBytesRow() {
 
   const adopt = React.useCallback((next: RemoteConfig, message: string) => {
     setRemote(next)
-    setDraft(String(next.maxBytes))
+    // Echo the value back in the same grammar the input accepts, so a limit of
+    // exactly 2 MiB reads `2M` rather than 2097152 — and round-trips unchanged.
+    setDraft(formatByteSize(next.maxBytes))
     setNote(message)
     setFailed(false)
     applyRemoteConfig(next as unknown as Record<string, unknown>, 'settings')
@@ -366,9 +378,16 @@ function SettingsMaxBytesRow() {
 
   const editable = remote !== null && remote.canConfigure !== false
   const submit = (): void => {
-    const parsed = Number(draft)
-    if (!Number.isInteger(parsed) || parsed <= 0 || parsed > MAX_BYTES_CAP) {
-      setNote(tr('请输入正整数（字节，上限 {p1}）', { p1: MAX_BYTES_CAP }))
+    // ONE parser for both grammars: a bare byte count and `512K`/`2M`/`1.5M` are
+    // the same input, so there is no second code path that could accept a value
+    // the row then displays differently.
+    const parsed = parseByteSize(draft)
+    if (parsed === null) {
+      setNote(
+        tr('请输入字节数或带单位的值，如 2097152、512K、2M（上限 {p1}）', {
+          p1: formatByteSize(MAX_BYTES_CAP),
+        }),
+      )
       return
     }
     write(parsed)
@@ -385,6 +404,19 @@ function SettingsMaxBytesRow() {
             })
           : tr('跟随 cordis.patch.yml 的部署默认值')
 
+  /**
+   * The limit as it stands right now, in BOTH grammars. The row is the only
+   * place the number is editable, so it has to answer "what did 2M actually
+   * become?" without the user doing the multiplication.
+   */
+  const effectiveLine =
+    remote === null
+      ? ''
+      : tr('当前 {p1}（{p2} 字节）。', {
+          p1: formatByteSize(remote.maxBytes),
+          p2: remote.maxBytes,
+        })
+
   return React.createElement(
     'div',
     { className: 'dsh-paste-dock-entry' },
@@ -398,9 +430,14 @@ function SettingsMaxBytesRow() {
         React.createElement(
           'div',
           { className: 'dsh-paste-dock-row-hint' },
-          tr('单个粘贴超过该字节数时拒绝并给出提示，不回填输入框；上限 {p1} 字节。', {
-            p1: MAX_BYTES_CAP,
-          }) +
+          tr(
+            '单个粘贴超过该字节数时拒绝并给出提示，不回填输入框。可填纯字节数，或带单位 K / M（1K = 1024 字节，1M = 1048576 字节，可写小数如 1.5M）；上限 {p1}。',
+            {
+              p1: formatByteSize(MAX_BYTES_CAP),
+            },
+          ) +
+            ' ' +
+            effectiveLine +
             ' ' +
             hint,
         ),
@@ -428,13 +465,16 @@ function SettingsMaxBytesRow() {
           : null,
         React.createElement('input', {
           className: 'dsh-paste-dock-row-input',
-          type: 'number',
-          min: 1,
-          max: MAX_BYTES_CAP,
-          step: 1024,
+          // TEXT, not number: the input accepts the K/M grammar (`2M`, `1.5M`),
+          // and a number field silently discards the letters as you type. The
+          // value is validated by parseByteSize on submit instead of by the DOM.
+          type: 'text',
+          inputMode: 'text',
+          spellCheck: false,
+          autoComplete: 'off',
           value: draft,
           disabled: !editable || busy,
-          'aria-label': tr('粘贴字节上限（字节）'),
+          'aria-label': tr('粘贴字节上限（字节或带 K/M 单位）'),
           onChange: (event: React.ChangeEvent<HTMLInputElement>) => setDraft(event.target.value),
           onKeyDown: (event: React.KeyboardEvent) => {
             if (event.key === 'Enter') submit()

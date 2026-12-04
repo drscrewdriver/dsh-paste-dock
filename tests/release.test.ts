@@ -44,6 +44,7 @@ import {
   CHIP_BADGE_DEFAULT,
   DOCK_DEFAULT,
 } from '../dist/index.js'
+import { MAX_BYTES_CAP, formatByteSize, parseByteSize } from '../dist/size.js'
 
 const PKG_ROOT = fileURLToPath(new URL('..', import.meta.url))
 
@@ -2724,5 +2725,97 @@ describe('V14 token notice', () => {
     assert.match(src, /占用较多上下文/, 'the notice text exists')
     const en = readFileSync(join(PKG_ROOT, 'src', 'client', 'locales', 'en.ts'), 'utf8')
     assert.match(en, /roughly \{p1\} tokens/, 'English notice registered')
+  })
+})
+
+describe('V15 · 0.2.6 — the byte limit accepts K/M units', () => {
+  const clientSrc = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'settings.ts'), 'utf8')
+  const sharedSrc = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'shared.ts'), 'utf8')
+
+  test('parseByteSize reads plain bytes and binary K/M suffixes', () => {
+    assert.equal(parseByteSize('1048576'), 1048576)
+    assert.equal(parseByteSize('512K'), 512 * 1024)
+    assert.equal(parseByteSize('2M'), 2 * 1024 * 1024)
+    assert.equal(parseByteSize('1.5M'), 1.5 * 1024 * 1024)
+    // Tolerances the row must survive: case, spaces, comma decimals, long forms.
+    assert.equal(parseByteSize('2m'), 2 * 1024 * 1024)
+    assert.equal(parseByteSize('2 M'), 2 * 1024 * 1024)
+    assert.equal(parseByteSize('2MiB'), 2 * 1024 * 1024)
+    assert.equal(parseByteSize('1,5M'), 1.5 * 1024 * 1024)
+    assert.equal(parseByteSize('126.5K'), 129536)
+    assert.equal(parseByteSize(' 64M '), MAX_BYTES_CAP)
+  })
+
+  test('parseByteSize refuses junk, zero, negatives, overflow and above-cap values', () => {
+    for (const bad of ['', '   ', 'abc', '0', '-1', '2G', '2MM', '1e6', '0.1B']) {
+      assert.equal(parseByteSize(bad), null, `must reject: ${JSON.stringify(bad)}`)
+    }
+    // Not a whole number of bytes after scaling — reject, never round silently.
+    assert.equal(parseByteSize('1.0001K'), null)
+    // One byte over the hard ceiling.
+    assert.equal(parseByteSize(String(MAX_BYTES_CAP + 1)), null)
+    assert.equal(parseByteSize('65M'), null)
+  })
+
+  test('formatByteSize collapses whole units and never rounds', () => {
+    assert.equal(formatByteSize(2 * 1024 * 1024), '2M')
+    assert.equal(formatByteSize(512 * 1024), '512K')
+    assert.equal(formatByteSize(1024), '1K')
+    // 1.5M is a whole number of KiB but not of MiB: it prints as exact KiB, which
+    // still round-trips through the parser without changing the value.
+    assert.equal(formatByteSize(1.5 * 1024 * 1024), '1536K')
+    // Not a clean multiple: exact byte count, no precision lost.
+    assert.equal(formatByteSize(1000000), '1000000')
+  })
+
+  test('parse(format(x)) is the identity for every supported limit', () => {
+    for (const bytes of [
+      1024,
+      2048,
+      512 * 1024,
+      1048576,
+      1.5 * 1024 * 1024,
+      1000000,
+      MAX_BYTES_CAP,
+    ]) {
+      assert.equal(parseByteSize(formatByteSize(bytes)), bytes, `round trip ${bytes}`)
+    }
+  })
+
+  test('the Settings row parses with the shared parser and types a TEXT input', () => {
+    const src = clientSrc()
+    assert.match(src, /parseByteSize\(draft\)/, 'submit must go through the shared parser')
+    assert.match(src, /formatByteSize\(next\.maxBytes\)/, 'adopt echoes the same grammar back')
+    // A number input silently drops the K/M letters as they are typed. Scoped to
+    // THIS row's body: the minChars row above it keeps its number field.
+    const rowStart = src.indexOf('function SettingsMaxBytesRow')
+    assert.ok(rowStart > 0, 'the byte-limit row must exist')
+    const rowEnd = src.indexOf('// The settings-row explainer', rowStart)
+    const row = src.slice(rowStart, rowEnd > rowStart ? rowEnd : undefined)
+    assert.doesNotMatch(row, /type: 'number'/, 'the limit input must not be a number field')
+    assert.match(row, /type: 'text'/, 'the limit input accepts the unit grammar')
+    // The unit explanation the user asked for, in the row itself.
+    assert.match(src, /1K = 1024/, 'the row explains the K multiplier')
+    assert.match(src, /1M = 1048576/, 'the row explains the M multiplier')
+    assert.match(src, /当前 \{p1\}/, 'the row shows what the limit resolved to')
+  })
+
+  test('the client re-exports the grammar from the one root module', () => {
+    // Host and browser must not each own a parser: the ceiling is enforced host
+    // side, so a second copy is exactly how the two ceilings drift apart.
+    const shared = sharedSrc()
+    assert.match(shared, /from '\.\.\/size'/, 'the client imports the root size module')
+    assert.doesNotMatch(shared, /export function parseByteSize/, 'no second implementation')
+    assert.match(
+      readFileSync(join(PKG_ROOT, 'src', 'size.ts'), 'utf8'),
+      /export function parseByteSize/,
+      'the parser lives in src/size.ts',
+    )
+  })
+
+  test('the unit explanation is registered in English too', () => {
+    const en = readFileSync(join(PKG_ROOT, 'src', 'client', 'locales', 'en.ts'), 'utf8')
+    assert.match(en, /1K = 1024 bytes/, 'K multiplier explained')
+    assert.match(en, /Currently \{p1\} \(\{p2\} bytes\)/, 'effective value line translated')
   })
 })
