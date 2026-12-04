@@ -20,6 +20,14 @@ export const DEFAULT_MIN_CHARS = 500
  */
 export const DEFAULT_MAX_BYTES = 1024 * 1024
 /**
+ * The K/M byte-limit grammar lives in `src/size.ts`, not here: the HOST enforces
+ * the same ceiling (MAX_PASTE_BYTES_CAP) and prints the same rejection, so one
+ * parser shared by both halves is the only way the Settings row's display, its
+ * validation and the host cap cannot drift apart. Re-exported so client modules
+ * keep importing their constants from one place.
+ */
+export { MAX_BYTES_CAP, formatByteSize, parseByteSize } from '../size'
+/**
  * Independent ceiling for echoing a FAILED paste back into the composer. Even if
  * an operator raises `maxBytes` to 64 MiB, a save failure must never dump tens of
  * millions of UTF-16 code units into the Lexical draft — that is the memory
