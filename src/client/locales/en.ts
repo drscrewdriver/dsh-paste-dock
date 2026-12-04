@@ -66,4 +66,6 @@ export const en: Record<string, string> = {
     'Paste too large ({p1} chars, cap {p2} bytes) — not written into the input; content is still on the clipboard. Raise the byte limit or use save_paste.',
   '大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径':
     'Failed to save the large paste; too large to echo back — content is still on the clipboard. Raise the byte limit or use save_paste and reference the path.',
+  '这个文件约 {p1} tokens，读取进对话会占用较多上下文（当前阈值 {p2}）——只是存成附件，不放心可直接引用路径处理':
+    'This file is roughly {p1} tokens; reading it back into chat uses a lot of context (current notice threshold {p2}). It was only saved as an attachment — if unsure, just reference the path.',
 }

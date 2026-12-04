@@ -2676,3 +2676,53 @@ describe('V13 · issue #3 — maxBytes user-tunable + oversized paste never echo
     assert.match(en, /Paste byte limit/)
   })
 })
+
+// V14 — context-budget notice (issue #3 follow-up: maxBytes stays adjustable,
+// but a big paste now warns how much context reading it back will cost).
+describe('V14 token notice', () => {
+  const clientSrc = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'index.ts'), 'utf8')
+  const sharedSrc = () => readFileSync(join(PKG_ROOT, 'src', 'client', 'shared.ts'), 'utf8')
+  test('estimatePasteTokens is O(1): samples at most 512 code units', () => {
+    const src = sharedSrc()
+    assert.match(src, /export function estimatePasteTokens\(text: string\): number/)
+    assert.match(
+      src,
+      /Math\.min\(text\.length, 512\)/,
+      'bounded sample — never scans the whole paste',
+    )
+    assert.match(src, /0\.19 \* \(1 - ratio\) \+ 1\.3 \* ratio/, 'measured EN/ZH ratios')
+  })
+  test('ZH costs more tokens per char than EN', () => {
+    const ratioOf = (text: string): number => {
+      const sample = Math.min(text.length, 512)
+      let cjk = 0
+      for (let i = 0; i < sample; i++) {
+        const c = text.charCodeAt(i)
+        if (
+          (c >= 0x3400 && c <= 0x4dbf) ||
+          (c >= 0x4e00 && c <= 0x9fff) ||
+          (c >= 0xf900 && c <= 0xfaff) ||
+          (c >= 0x3040 && c <= 0x30ff) ||
+          (c >= 0xac00 && c <= 0xd7af)
+        )
+          cjk++
+      }
+      return Math.round(text.length * (0.19 * (1 - cjk / sample) + 1.3 * (cjk / sample)))
+    }
+    const en = 'The quick brown fox jumps over the lazy dog. '.repeat(40)
+    const zh = '今天天气很好我们一起到公园散步然后吃晚饭。'.repeat(40)
+    const enEst = ratioOf(en),
+      zhEst = ratioOf(zh)
+    assert.ok(enEst > 0 && enEst < en.length, 'EN estimate between 0 and char count')
+    assert.ok(zhEst > enEst, 'ZH costs more tokens per char than EN: ' + zhEst + ' > ' + enEst)
+  })
+  test('the success path emits the notice only above PASTE_TOKEN_WARN', () => {
+    const src = clientSrc()
+    assert.match(src, /PASTE_TOKEN_WARN/, 'threshold imported from shared')
+    assert.match(src, /const estTokens = estimatePasteTokens\(text\)/, 'one estimate per paste')
+    assert.match(src, /estTokens >= PASTE_TOKEN_WARN/, 'guarded by threshold')
+    assert.match(src, /占用较多上下文/, 'the notice text exists')
+    const en = readFileSync(join(PKG_ROOT, 'src', 'client', 'locales', 'en.ts'), 'utf8')
+    assert.match(en, /roughly \{p1\} tokens/, 'English notice registered')
+  })
+})

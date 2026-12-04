@@ -27,6 +27,42 @@ export const DEFAULT_MAX_BYTES = 1024 * 1024
  * content is still on the clipboard instead of re-inserting it.
  */
 export const SAFE_ECHO_CHARS = 1024 * 1024
+/**
+ * Context-budget notice threshold, in ESTIMATED tokens. A saved paste is only
+ * referenced by path in the draft (~0 tokens), but reading that file back into
+ * the model is what spends context. Pastes above this estimate get one extra
+ * toast so the user knows a big file will eat a slice of the context window.
+ * ~10% of a 1M-token window — see estimatePasteTokens for the ratio basis.
+ */
+export const PASTE_TOKEN_WARN = 100_000
+/**
+ * O(1) token estimate for that notice. Measured with tiktoken cl100k_base
+ * (a proxy for DeepSeek's tokenizer) on 120k-char samples:
+ *   - English ~0.19 tokens/char (~5.26 chars/token)
+ *   - Chinese ~1.30 tokens/char (CJK-heavy text)
+ * A FIXED 512-code-unit sample detects CJK density, so this never walks a
+ * multi-megabyte paste — the work is constant regardless of paste length.
+ */
+export function estimatePasteTokens(text: string): number {
+  const sample = Math.min(text.length, 512)
+  if (sample === 0) return 0
+  let cjk = 0
+  for (let i = 0; i < sample; i += 1) {
+    const c = text.charCodeAt(i)
+    if (
+      (c >= 0x3400 && c <= 0x4dbf) ||
+      (c >= 0x4e00 && c <= 0x9fff) ||
+      (c >= 0xf900 && c <= 0xfaff) ||
+      (c >= 0x3040 && c <= 0x30ff) ||
+      (c >= 0xac00 && c <= 0xd7af)
+    ) {
+      cjk += 1
+    }
+  }
+  const ratio = cjk / sample
+  const tokensPerChar = 0.19 * (1 - ratio) + 1.3 * ratio
+  return Math.round(text.length * tokensPerChar)
+}
 /** FALLBACK ONLY — same contract as the threshold. */
 export const DEFAULT_CHIP_BADGE = true
 /** FALLBACK ONLY — same contract as the threshold. */

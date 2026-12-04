@@ -52,6 +52,34 @@ const DEFAULT_MAX_BYTES = 1048576;
 * content is still on the clipboard instead of re-inserting it.
 */
 const SAFE_ECHO_CHARS = 1048576;
+/**
+* Context-budget notice threshold, in ESTIMATED tokens. A saved paste is only
+* referenced by path in the draft (~0 tokens), but reading that file back into
+* the model is what spends context. Pastes above this estimate get one extra
+* toast so the user knows a big file will eat a slice of the context window.
+* ~10% of a 1M-token window — see estimatePasteTokens for the ratio basis.
+*/
+const PASTE_TOKEN_WARN = 1e5;
+/**
+* O(1) token estimate for that notice. Measured with tiktoken cl100k_base
+* (a proxy for DeepSeek's tokenizer) on 120k-char samples:
+*   - English ~0.19 tokens/char (~5.26 chars/token)
+*   - Chinese ~1.30 tokens/char (CJK-heavy text)
+* A FIXED 512-code-unit sample detects CJK density, so this never walks a
+* multi-megabyte paste — the work is constant regardless of paste length.
+*/
+function estimatePasteTokens(text) {
+	const sample = Math.min(text.length, 512);
+	if (sample === 0) return 0;
+	let cjk = 0;
+	for (let i = 0; i < sample; i += 1) {
+		const c = text.charCodeAt(i);
+		if (c >= 13312 && c <= 19903 || c >= 19968 && c <= 40959 || c >= 63744 && c <= 64255 || c >= 12352 && c <= 12543 || c >= 44032 && c <= 55215) cjk += 1;
+	}
+	const ratio = cjk / sample;
+	const tokensPerChar = .19 * (1 - ratio) + 1.3 * ratio;
+	return Math.round(text.length * tokensPerChar);
+}
 /** FALLBACK ONLY — same contract as the threshold. */
 const DEFAULT_CHIP_BADGE = true;
 /** FALLBACK ONLY — same contract as the threshold. */
@@ -686,7 +714,8 @@ const en = {
 	"请输入正整数（字节，上限 {p1}）": "Enter a positive integer (bytes, cap {p1})",
 	"粘贴字节上限（字节）": "Paste byte limit (bytes)",
 	"粘贴内容过大（{p1} 字符，上限 {p2} 字节），未写入输入框——内容仍在剪贴板，可调大字节上限或用 save_paste 保存": "Paste too large ({p1} chars, cap {p2} bytes) — not written into the input; content is still on the clipboard. Raise the byte limit or use save_paste.",
-	"大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径": "Failed to save the large paste; too large to echo back — content is still on the clipboard. Raise the byte limit or use save_paste and reference the path."
+	"大段粘贴保存失败，内容过大未回填输入框——内容仍在剪贴板，请调大字节上限或用 save_paste 保存后引用路径": "Failed to save the large paste; too large to echo back — content is still on the clipboard. Raise the byte limit or use save_paste and reference the path.",
+	"这个文件约 {p1} tokens，读取进对话会占用较多上下文（当前阈值 {p2}）——只是存成附件，不放心可直接引用路径处理": "This file is roughly {p1} tokens; reading it back into chat uses a lot of context (current notice threshold {p2}). It was only saved as an attachment — if unsure, just reference the path."
 };
 
 //#endregion
@@ -1476,7 +1505,7 @@ function extendedStarRow(neutral, d) {
 	line1.className = "dsh-star-foot-line";
 	const ver = d.createElement("span");
 	ver.className = "dsh-star-ver";
-	ver.textContent = "v0.2.4";
+	ver.textContent = "v0.2.5";
 	line1.appendChild(ver);
 	line1.appendChild(footDot(d));
 	line1.appendChild(footItem(d, "span", copy.ask));
@@ -1938,6 +1967,11 @@ function apply(ctx) {
 			};
 			const preview = previewOf(text);
 			registerPaste(sessionId, result, preview);
+			const estTokens = estimatePasteTokens(text);
+			if (estTokens >= 1e5) safeToast(tr("这个文件约 {p1} tokens，读取进对话会占用较多上下文（当前阈值 {p2}）——只是存成附件，不放心可直接引用路径处理", {
+				p1: estTokens.toLocaleString(),
+				p2: PASTE_TOKEN_WARN.toLocaleString()
+			}));
 			if (await insertReferenceChip(ctx, sessionId, result.path, result.chars, preview)) {
 				console.log(`[${PACKAGE}] saved paste (${result.chars} chars) -> ${result.path} as an atomic reference chip`);
 				safeToast(tr("已保存为 {p1}（{p2} 字符）", {

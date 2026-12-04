@@ -9,7 +9,15 @@
 //   composer, and a transient toast reports the outcome in the composer card's
 //   own overlay seat. On any failure the original text is inserted instead —
 //   user data is never lost, the paste just falls back to normal behavior.
-import { DEFAULT_MIN_CHARS, PACKAGE, SAFE_ECHO_CHARS, shared, type ComposerTarget } from './shared'
+import {
+  DEFAULT_MIN_CHARS,
+  PACKAGE,
+  PASTE_TOKEN_WARN,
+  SAFE_ECHO_CHARS,
+  estimatePasteTokens,
+  shared,
+  type ComposerTarget,
+} from './shared'
 import { currentSessionId, insertTextAtCaret, isComposerTarget } from './composer'
 import { insertReferenceChip, pasteReference } from './chip'
 import { previewOf, registerPaste } from './registry'
@@ -182,6 +190,18 @@ function apply(ctx: any): void {
         // Display only; never enters the mention or the file.
         const preview = previewOf(text)
         registerPaste(sessionId, result, preview)
+        // Context-budget notice (O(1) estimate — never scans the whole chunk).
+        // The draft only holds a path reference, but reading that file back into
+        // the model spends context; warn once when the estimate is large.
+        const estTokens = estimatePasteTokens(text)
+        if (estTokens >= PASTE_TOKEN_WARN) {
+          safeToast(
+            tr(
+              '这个文件约 {p1} tokens，读取进对话会占用较多上下文（当前阈值 {p2}）——只是存成附件，不放心可直接引用路径处理',
+              { p1: estTokens.toLocaleString(), p2: PASTE_TOKEN_WARN.toLocaleString() },
+            ),
+          )
+        }
         // Preferred: the composer's own atomic chip — one Backspace to remove,
         // click to preview. The helper never throws (it answers false), so the
         // catch below stays reserved for a genuine save failure.
