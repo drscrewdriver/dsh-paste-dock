@@ -87,7 +87,7 @@ if (typeof TYPERT.model !== 'object' || TYPERT.model === null) fail('TYPERT mode
 if (TYPERT.invocations.length === 0) fail('TYPERT declares no invocations')
 // The methods the client and the tools actually call — a missing one is a runtime
 // failure in the browser, and an extra one is a descriptor nobody asked for.
-const EXPECTED_METHODS = ['savePaste', 'getConfig', 'setMinChars']
+const EXPECTED_METHODS = ['savePaste', 'getConfig', 'setMinChars', 'setMaxBytes']
 const seen = []
 for (const inv of TYPERT.invocations) {
   if (!inv || inv.service !== 'pasteStore' || inv.namespace !== 'pasteStore')
