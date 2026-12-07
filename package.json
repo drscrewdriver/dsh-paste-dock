@@ -65,7 +65,10 @@
     "format": "prettier --write \"src/**/*.ts\" \"scripts/**/*.ts\" \"tools/**/*.ts\" \"smoke.ts\" \"test/**/*.ts\" \"tests/**/*.ts\" \"tsdown.config.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/**/*.ts\" \"tools/**/*.ts\" \"smoke.ts\" \"test/**/*.ts\" \"tests/**/*.ts\" \"tsdown.config.ts\"",
     "metrics": "node tools/metrics.ts",
-    "privacy": "node tools/privacy-scan.ts"
+    "privacy": "node tools/privacy-scan.ts",
+    "check:version": "node scripts/star-version.mjs --check",
+    "prebuild": "node scripts/star-version.mjs",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "zod": "^4.4.3"
