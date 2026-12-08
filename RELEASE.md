@@ -2,6 +2,15 @@
 
 > 发版走 `npm run release`(自动控版本号/构建/测试/pack 核对 → PR → 合并后打 tag → OIDC publish,`next` 观察后人工转 `latest`)。
 
+## 0.2.5 / 0.2.6 — `latest` 人工转正(issue #3 修复线)
+
+> 0.2.5 是 issue #3(6.6 MB 粘贴导致内存持续增长)的修复版:超限粘贴不再整段回填 composer、`maxBytes` 进客户端双层模型;0.2.6 在其上加 `maxBytes` 的 K/M 单位输入。两版 2026-12-04 先发 `next`,`latest` 当时仍停在 0.2.4——报告人装到的是旧版,所以「修了还复现」属预期。
+
+- `latest` 于 2026-12-08 人工转正:`latest=0.2.6`(`npm dist-tag add dsh-paste-dock@0.2.6 latest --registry https://registry.npmjs.org/`);`next` 同为 0.2.6,`rc` 仍留 0.2.4-rc.1。
+- GitHub Release `v0.2.6` 在发布时已是 Latest,缺的只是 npm 侧这一跳。
+- 转正前核对:`npm test` **182/182** 通过(含 V15 K/M 单位契约)、`npm run typecheck` 三个 tsconfig 干净;`0.2.6` tarball 内 `src/client/index.ts` 确有「超限不回填」分支(`text.length > shared.maxBytes` → 只出 toast,`SAFE_ECHO_CHARS` 常量已由早期的 `SAFE_ECHO_MAX_BYTES` 改名)。
+- 转正后从 registry doc 端点三次核读(带 cache-buster):`latest=0.2.6`。
+
 ## 0.2.3 — star 面板 v3(两行页脚,显式「我已支持」才收敛)
 
 > 面板代际升级 v2 → v3,走 `_tools/star-row/ladder.mjs` 阶梯:`0.2.3-rc.1` → `0.2.3`。
