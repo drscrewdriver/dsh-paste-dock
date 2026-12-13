@@ -915,5 +915,18 @@ export function apply(ctx, config = {}) {
         },
     }));
     // Self-check (spike-proven): confirm the tool actually landed in the registry.
-    console.log(`[dsh-paste-dock] host ready — pasteStore service + save_paste tool listed=${ctx.tools.get('save_paste') !== undefined} (minChars=${minChars}, maxBytes=${maxBytes})`);
+    //
+    // 0.3.0-rc.1 composes MORE THAN ONE tool registry (native + PTC), and reading the
+    // tools service then goes through selectRoot(): until a root registry is selected
+    // it throws ToolRegistryUnavailableError. A boot-time diagnostic must never be the
+    // reason a plugin fails to activate, so the probe is guarded and reports
+    // `unknown` when the composition has not picked a root yet.
+    let listed = 'unknown';
+    try {
+        listed = ctx.tools.get('save_paste') !== undefined ? 'yes' : 'no';
+    }
+    catch {
+        listed = 'unknown';
+    }
+    console.log(`[dsh-paste-dock] host ready — pasteStore service + save_paste tool listed=${listed} (minChars=${minChars}, maxBytes=${maxBytes})`);
 }
