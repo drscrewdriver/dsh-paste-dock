@@ -1,8 +1,18 @@
+## 0.2.30 (2026-12-31)
+
+**正式版：C1 会话锁存修复 + H1 v3 Workspace getter 修复，与 0.2.30-rc.1 仅版本号与 CHANGELOG 差异。**
+
+- 同一 `dsh-paste-dock-0.2.30-rc.1.tgz` 在八个声明范围内的 DSH 版本（0.3.0-rc.4 → 0.4.1-alpha.1）完成宿主启动、client slot 注入和真实输入框粘贴保存矩阵；保存文件逐字符一致。
+- 正式版进入 npm `next` 观察，不自动修改 `latest`；`latest` 保持 0.2.28。
+- 详细修复项见下方 0.2.30-rc.1 记录；0.2.29 系列因历史发布失败未发布，0.2.30 是首个同时包含 C1 与 H1 的正式版。
+
 ## 0.2.30-rc.1 (2026-12-31)
 
 **0.2.30 首个候选（rc）：携带 C1 会话锁存修复与 H1 v3 Workspace getter 修复。**
 
-- 包含 0.2.29-rc.2 的 C1 修复及 privacy-scan 修复；0.2.29-rc.2 仅合并入 main，未打 tag/未发布，本候选直接延续 C1+H1。\n- 隐私门禁：在 identity 检查中精确放行仓库所有者的公开 GitHub 邮箱（该地址已由 GitHub merge/rebase 写入已推 main 历史，且项目纪律禁止重写 main/tag）；其他非 noreply 地址仍拦截。\n- 测试：`tests/release.test.ts` 增加 owner 公开邮箱 allowlist 的源级守卫。
+- 包含 0.2.29-rc.2 的 C1 修复及 privacy-scan 修复；0.2.29-rc.2 仅合并入 main，未打 tag/未发布，本候选直接延续 C1+H1。
+- 隐私门禁：在 identity 检查中精确放行仓库所有者的公开 GitHub 邮箱（该地址已由 GitHub merge/rebase 写入已推 main 历史，且项目纪律禁止重写 main/tag）；其他非 noreply 地址仍拦截。
+- 测试：`tests/release.test.ts` 增加 owner 公开邮箱 allowlist 的源级守卫。
 
 **H1：v3 Workspace 的原型 getter 被对象展开丢失，0.4.x 保存 RPC 的 sessionIds.includes 会抛 TypeError。**
 
