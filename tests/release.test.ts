@@ -291,12 +291,51 @@ describe('resolveWorkspaceDir — strict session→workspace routing (no silent 
 })
 
 describe('workspace v3 — environment-resolved directories', () => {
+  // Real v3 hosts hand out class instances whose path/defaultEnvironmentId/sessionIds
+  // live on prototype getters. Object spread only copies own properties, so plain
+  // object fixtures hid the bug that shipped in 0.2.28.
+  class V3Workspace {
+    readonly env: string
+    readonly ids: readonly string[]
+    readonly legacy: string | undefined
+    readonly throwsOn: 'ids' | 'env' | undefined
+
+    constructor(env: string, ids: readonly string[], legacy?: string, throwsOn?: 'ids' | 'env') {
+      this.env = env
+      this.ids = ids
+      this.legacy = legacy
+      this.throwsOn = throwsOn
+    }
+
+    get path(): string | undefined {
+      return this.legacy
+    }
+
+    get defaultEnvironmentId(): string {
+      if (this.throwsOn === 'env') throw new Error('environment getter exploded')
+      return this.env
+    }
+
+    get sessionIds(): readonly string[] {
+      if (this.throwsOn === 'ids') throw new Error('sessionIds getter exploded')
+      return this.ids
+    }
+  }
+
+  class NonArraySessionIds extends V3Workspace {
+    override get sessionIds(): readonly string[] {
+      return 'not-an-array' as unknown as readonly string[]
+    }
+  }
+
   const v3Registry = {
     list: () => [
-      { defaultEnvironmentId: 'env-a', sessionIds: ['s1', 's2'] },
-      { defaultEnvironmentId: 'env-b', sessionIds: ['s3'] },
-      { defaultEnvironmentId: 'env-missing', sessionIds: ['s9'] },
-      { path: 'C:/ws-legacy-wins', defaultEnvironmentId: 'env-b', sessionIds: ['s4'] },
+      new V3Workspace('env-a', ['s1', 's2']),
+      new V3Workspace('env-b', ['s3']),
+      new V3Workspace('env-missing', ['s9']),
+      new V3Workspace('env-b', ['s4'], 'C:/ws-legacy-wins'),
+      new V3Workspace('env-a', ['s-throw'], undefined, 'ids'),
+      new NonArraySessionIds('env-a', ['s-not-array']),
     ],
     environments: {
       mainDirectory(id: string) {
@@ -312,11 +351,32 @@ describe('workspace v3 — environment-resolved directories', () => {
     },
   }
 
-  test('registeredWorkspaces resolves v3 environments, keeps legacy path, filters failures', () => {
+  test('registeredWorkspaces resolves v3 environments, keeps legacy path, filters getter failures', () => {
     const mapped = registeredWorkspaces(ctx as never)
     assert.deepEqual(
       mapped?.map((workspace) => workspace.path),
       ['C:/ws-v3-a', 'C:/ws-v3-b', 'C:/ws-legacy-wins'],
+    )
+    assert.deepEqual(
+      mapped?.map((workspace) => workspace.sessionIds),
+      [['s1', 's2'], ['s3'], ['s4']],
+      'prototype getters must be read explicitly, not lost by object spread',
+    )
+    for (const workspace of mapped ?? []) {
+      assert.equal(
+        Object.hasOwn(workspace, 'sessionIds'),
+        true,
+        'sessionIds must become an own data property',
+      )
+      assert.equal(Array.isArray(workspace.sessionIds), true)
+    }
+    assert.equal(
+      mapped?.some((workspace) => workspace.sessionIds.includes('s-throw')),
+      false,
+    )
+    assert.equal(
+      mapped?.some((workspace) => workspace.sessionIds.includes('s-not-array')),
+      false,
     )
   })
 
@@ -352,7 +412,7 @@ describe('workspace v3 — environment-resolved directories', () => {
       get(name: string) {
         return name === 'workspaceRegistry'
           ? {
-              list: () => [{ defaultEnvironmentId: 'env-gone', sessionIds: ['s1'] }],
+              list: () => [new V3Workspace('env-gone', ['s1'])],
               environments: {
                 mainDirectory() {
                   throw new Error('environment is gone')
@@ -366,7 +426,6 @@ describe('workspace v3 — environment-resolved directories', () => {
     assert.equal(resolveWorkspaceDir(broken as never, 's1'), undefined)
   })
 })
-
 describe('savePasteTo — failure is loud, never swallowed', () => {
   test('write failure rejects with an error carrying a message', async () => {
     const dir = await tmpDir()
@@ -3061,6 +3120,24 @@ describe('privacy-scan — GitHub-created merge commit identity (0.2.29-rc.2)', 
     assert.ok(
       source.includes("if (role === 'author' && githubCreatedMerge) continue"),
       'the author exemption is narrow',
+    )
+  })
+})
+
+describe('privacy-scan — owner public identity allowlist (0.2.30-rc.1)', () => {
+  test('exactly one explicit owner address is allowed in addition to GitHub identities', () => {
+    const source = readFileSync(join(PKG_ROOT, 'tools', 'privacy-scan.ts'), 'utf8')
+    assert.ok(
+      source.includes('const OWNER_PUBLIC_EMAIL ='),
+      'the allowlist must be a named exact constant',
+    )
+    assert.ok(
+      source.includes('if (value === OWNER_PUBLIC_EMAIL) continue'),
+      'identity check must use it',
+    )
+    assert.ok(
+      source.includes("const OWNER_PUBLIC_EMAIL = 'handsome' + '@' + 'drscrewdriver' + '.top'"),
+      'only the owner public address is encoded',
     )
   })
 })

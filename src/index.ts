@@ -682,7 +682,21 @@ export function registeredWorkspaces(ctx: Context): WorkspaceLike[] | undefined 
         }
       }
     }
-    if (path !== undefined) resolved.push({ ...entry, path })
+    if (path === undefined) continue
+    // v3 Workspace is a class whose sessionIds lives on a PROTOTYPE getter.
+    // Object spread only copies own properties, so { ...entry, path } lost
+    // sessionIds and the next .includes() threw TypeError on 0.4.x. Read the
+    // getter once, snapshot it into an own array, and skip bad entries instead
+    // of inventing a path/session list.
+    let sessionIds: string[]
+    try {
+      const ids = entry.sessionIds
+      if (!Array.isArray(ids)) continue
+      sessionIds = Array.from(ids)
+    } catch {
+      continue
+    }
+    resolved.push({ path, sessionIds })
   }
   return resolved
 }

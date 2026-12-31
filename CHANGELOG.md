@@ -1,8 +1,19 @@
+## 0.2.30-rc.1 (2026-12-31)
+
+**0.2.30 首个候选（rc）：携带 C1 会话锁存修复与 H1 v3 Workspace getter 修复。**
+
+- 包含 0.2.29-rc.2 的 C1 修复及 privacy-scan 修复；0.2.29-rc.2 仅合并入 main，未打 tag/未发布，本候选直接延续 C1+H1。\n- 隐私门禁：在 identity 检查中精确放行仓库所有者的公开 GitHub 邮箱（该地址已由 GitHub merge/rebase 写入已推 main 历史，且项目纪律禁止重写 main/tag）；其他非 noreply 地址仍拦截。\n- 测试：`tests/release.test.ts` 增加 owner 公开邮箱 allowlist 的源级守卫。
+
+**H1：v3 Workspace 的原型 getter 被对象展开丢失，0.4.x 保存 RPC 的 sessionIds.includes 会抛 TypeError。**
+
+- `registeredWorkspaces` 不再展开 entry：显式读取 `path`/`defaultEnvironmentId`/`sessionIds`，`Array.from` 快照为自有数组，只产出 `{ path, sessionIds }`；`sessionIds` getter 抛错或返回非数组时跳过，不合成路径或会话列表。
+- 测试夹具改为类实例 + 原型 getter，覆盖 getter 抛错/非数组过滤、`sessionIds` 必须为自有数组、`resolveWorkspaceDir` 命中与子目录拒绝。
+
 ## 0.2.29-rc.2 (2026-12-31)
 
 **rc.1 发布流程修复：隐私门禁识别 GitHub 生成的 merge commit 作者。**
 
-- `tools/privacy-scan.ts`：`git log` 身份扫描带 `%P` 父提交列；当 committer 为 GitHub 机器身份 GitHub 机器身份 且为真实 merge（≥2 父）时，允许 GitHub 生成的账号公开地址作为 author。人工提交仍必须使用 GitHub noreply，规则不整体放宽。
+- `tools/privacy-scan.ts`：`git log` 身份扫描带 `%P` 父提交列；当 committer 为 GitHub 机器身份 且为真实 merge（≥2 父）时，允许 GitHub 生成的账号公开地址作为 author。人工提交仍必须使用 GitHub noreply，规则不整体放宽。
 - 原因：0.2.29-rc.1 的 tag 已推，但 GitHub Actions 的 privacy gate 在 npm publish 前失败（merge commit author 为账号公开邮箱），npm 上无 0.2.29-rc.1；tag/版本已消耗，不删除/不移动，下一次候选为 0.2.29-rc.2。
 - `tests/release.test.ts` 新增源级守卫，锁定该豁免仅覆盖 GitHub 生成的 merge。
 
