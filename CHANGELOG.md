@@ -1,3 +1,10 @@
+## Unreleased
+
+**H1：v3 Workspace 的原型 getter 被对象展开丢失，0.4.x 保存 RPC 的 sessionIds.includes 会抛 TypeError。**
+
+- `registeredWorkspaces` 不再展开 entry：显式读取 `path`/`defaultEnvironmentId`/`sessionIds`，`Array.from` 快照为自有数组，只产出 `{ path, sessionIds }`；`sessionIds` getter 抛错或返回非数组时跳过，不合成路径或会话列表。
+- 测试夹具改为类实例 + 原型 getter，覆盖 getter 抛错/非数组过滤、`sessionIds` 必须为自有数组、`resolveWorkspaceDir` 命中与子目录拒绝。
+
 ## 0.2.29-rc.2 (2026-12-31)
 
 **rc.1 发布流程修复：隐私门禁识别 GitHub 生成的 merge commit 作者。**
