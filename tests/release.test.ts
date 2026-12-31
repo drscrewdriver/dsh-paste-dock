@@ -3042,3 +3042,25 @@ describe('C1 — composer session latch is released and target-aware (0.2.29)', 
     )
   })
 })
+
+describe('privacy-scan — GitHub-created merge commit identity (0.2.29-rc.2)', () => {
+  const gate = () => readFileSync(join(PKG_ROOT, 'tools', 'privacy-scan.ts'), 'utf8')
+
+  test('author exemption is limited to a real merge committed by GitHub', () => {
+    const source = gate()
+    assert.ok(
+      source.includes('--format=%H|%ae|%ce|%P'),
+      'identity log must include the parent list',
+    )
+    assert.ok(
+      source.includes(
+        'committer === GITHUB_MACHINE_EMAIL && parents.trim().split(/\\s+/).length >= 2',
+      ),
+      'only GitHub-created merges qualify',
+    )
+    assert.ok(
+      source.includes("if (role === 'author' && githubCreatedMerge) continue"),
+      'the author exemption is narrow',
+    )
+  })
+})
