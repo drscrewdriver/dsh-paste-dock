@@ -149,7 +149,7 @@ interface IdentityResult {
 
 function checkIdentity(tmp: string): IdentityResult {
   const out = join(tmp, 'identities.txt')
-  if (!gitToFile(['log', ...scanRefs(), '--format=%H|%ae|%ce'], out)) {
+  if (!gitToFile(['log', ...scanRefs(), '--format=%H|%ae|%ce|%P'], out)) {
     note('identity', 'git-failed', 'git log <branches+tags>', 'could not read history')
     return { commits: 0, domains: [] }
   }
@@ -157,7 +157,14 @@ function checkIdentity(tmp: string): IdentityResult {
   const domains = new Set<string>()
   for (const line of readFileSync(out, 'utf8').split('\n')) {
     if (line.trim() === '') continue
-    const [sha = '', author, committer] = line.split('|')
+    const [sha = '', author, committer, parents = ''] = line.split('|')
+    // GitHub's UI merge commits are committed by GitHub but authored with the
+    // merging account's public address. The platform generated that identity on
+    // the maintainer's behalf; a human-authored commit with the same address is
+    // still a finding. Only a real merge (>= 2 parents) committed by GitHub gets
+    // the author exemption. No history rewrite or tag move is needed.
+    const githubCreatedMerge =
+      committer === GITHUB_MACHINE_EMAIL && parents.trim().split(/\s+/).length >= 2
     checked += 1
     for (const [role, value] of [
       ['author', author],
@@ -165,6 +172,7 @@ function checkIdentity(tmp: string): IdentityResult {
     ]) {
       if (value !== undefined && value.endsWith(NOREPLY)) continue
       if (value === GITHUB_MACHINE_EMAIL) continue
+      if (role === 'author' && githubCreatedMerge) continue
       // Never print the address: the sha plus the role is enough to fix it. The
       // domain is aggregated below because it sizes the remediation without
       // identifying anyone.

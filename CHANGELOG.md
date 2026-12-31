@@ -1,3 +1,11 @@
+## Unreleased
+
+**rc.1 发布流程修复：隐私门禁识别 GitHub 生成的 merge commit 作者。**
+
+- `tools/privacy-scan.ts`：`git log` 身份扫描带 `%P` 父提交列；当 committer 为 GitHub 机器身份 GitHub 机器身份 且为真实 merge（≥2 父）时，允许 GitHub 生成的账号公开地址作为 author。人工提交仍必须使用 GitHub noreply，规则不整体放宽。
+- 原因：0.2.29-rc.1 的 tag 已推，但 GitHub Actions 的 privacy gate 在 npm publish 前失败（merge commit author 为账号公开邮箱），npm 上无 0.2.29-rc.1；tag/版本已消耗，不删除/不移动，下一次候选为 0.2.29-rc.2。
+- `tests/release.test.ts` 新增源级守卫，锁定该豁免仅覆盖 GitHub 生成的 merge。
+
 ## 0.2.29-rc.1 (2026-12-31)
 
 **C1：大段粘贴不再沿用已卸载会话的身份；Hero 回到原生粘贴。**
