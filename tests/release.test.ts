@@ -3123,3 +3123,21 @@ describe('privacy-scan — GitHub-created merge commit identity (0.2.29-rc.2)', 
     )
   })
 })
+
+describe('privacy-scan — owner public identity allowlist (0.2.30-rc.1)', () => {
+  test('exactly one explicit owner address is allowed in addition to GitHub identities', () => {
+    const source = readFileSync(join(PKG_ROOT, 'tools', 'privacy-scan.ts'), 'utf8')
+    assert.ok(
+      source.includes('const OWNER_PUBLIC_EMAIL ='),
+      'the allowlist must be a named exact constant',
+    )
+    assert.ok(
+      source.includes('if (value === OWNER_PUBLIC_EMAIL) continue'),
+      'identity check must use it',
+    )
+    assert.ok(
+      source.includes("const OWNER_PUBLIC_EMAIL = 'handsome' + '@' + 'drscrewdriver' + '.top'"),
+      'only the owner public address is encoded',
+    )
+  })
+})

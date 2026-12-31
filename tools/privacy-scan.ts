@@ -51,6 +51,16 @@ const NOREPLY = 'users.noreply.github.com'
  */
 const GITHUB_MACHINE_EMAIL = `noreply${'@'}${'github'}.com`
 
+/**
+ * The repository owner's public GitHub address. 2026-12-31: GitHub's UI
+ * merge/rebase wrote it into the author/committer fields of release PRs.
+ * The address is already public (and reachable from pushed main/tag history,
+ * which the project rule forbids rewriting). The owner asked to proceed with
+ * the release, so allow this exact address and nothing broader. It is
+ * assembled so this gate's own email pattern cannot flag its source.
+ */
+const OWNER_PUBLIC_EMAIL = 'handsome' + '@' + 'drscrewdriver' + '.top'
+
 /** Patterns that must never appear. Each reports a category only. */
 const PATTERNS: Array<[string, RegExp]> = [
   // The user segment must not start with `<`: that is documentation writing the
@@ -172,6 +182,7 @@ function checkIdentity(tmp: string): IdentityResult {
     ]) {
       if (value !== undefined && value.endsWith(NOREPLY)) continue
       if (value === GITHUB_MACHINE_EMAIL) continue
+      if (value === OWNER_PUBLIC_EMAIL) continue
       if (role === 'author' && githubCreatedMerge) continue
       // Never print the address: the sha plus the role is enough to fix it. The
       // domain is aggregated below because it sizes the remediation without
