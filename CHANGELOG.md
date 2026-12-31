@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.29-rc.2 (2026-12-31)
 
 **rc.1 发布流程修复：隐私门禁识别 GitHub 生成的 merge commit 作者。**
 
