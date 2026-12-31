@@ -3,7 +3,7 @@
 # @bdd-anchor: previewOf
 # @bdd-anchor: registerPaste
 # @bdd-anchor: pastesOf
-# @bdd-hash: 871282981090
+# @bdd-hash: e561d5a175f0
 
 Feature: client/registry
   作为本仓维护者

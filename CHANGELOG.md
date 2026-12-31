@@ -1,3 +1,11 @@
+## 0.2.29-rc.1 (2026-12-31)
+
+**C1：大段粘贴不再沿用已卸载会话的身份；Hero 回到原生粘贴。**
+
+- `SidebarHint` 的会话 identity/actions 锁存 effect 在卸载或会话切换时返回 cleanup，`releaseSlotSession` 只释放仍属于自己锁存的那个会话。
+- `currentSessionId(target)` 优先读取 composer 卡片的 `data-composer-session`；旧宿主带 session overlay 才回退到 `list.current`/slot latch；Hero 卡片无 overlay 直接返回 null，在 `preventDefault` 前放行原生粘贴。
+- 测试：新增 `tests/client-session-latch.test.ts` 6 个身份/生命周期用例与 `tests/release.test.ts` C1 源级守卫。
+
 ## 0.2.28 (2026-12-26)
 
 **0.2.28-rc.3 转正式，并补 better-sidebar 注入作用域清理护栏。**

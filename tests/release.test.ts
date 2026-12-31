@@ -1595,9 +1595,9 @@ describe('large pastes survive dsh 0.1.7 dropping list.current (2026-09-29)', ()
       'reading it here is the 0.1.7 silent passthrough: no field, no save, no complaint',
     )
     assert.match(
-      from(src, 'const sessionId = currentSessionId()', 160),
+      from(src, 'const sessionId = currentSessionId(target)', 160),
       /if \(sessionId === null\) return/,
-      'the listener consumes the helper and still refuses without a session',
+      'the listener consumes the target-aware helper and still refuses without a session',
     )
     assert.equal(
       count(src, /getSnapshot\?\.\(\)\.current/g),
@@ -1608,8 +1608,12 @@ describe('large pastes survive dsh 0.1.7 dropping list.current (2026-09-29)', ()
 
   test('currentSessionId keeps the 0.1.5 selection and adds the 0.1.7 identity', () => {
     const fn = from(readClient(), 'function currentSessionId', 400)
-    assert.match(fn, /getSnapshot\?\.\(\)\.current/, 'the 0.1.5 selection stays the first source')
-    assert.match(fn, /return shared\.slotSessionId/, 'and the 0.1.7 slot identity is the fallback')
+    assert.match(fn, /getSnapshot\?\.\(\)\.current/, 'the 0.1.5 selection stays the first fallback')
+    assert.match(
+      fn,
+      /resolveComposerSession\(target, current, shared\.slotSessionId\)/,
+      'the target-aware resolver receives the legacy selection and the 0.1.7 slot latch',
+    )
   })
 
   test('the hint latches the identity the slot rendered it with', () => {
@@ -2984,6 +2988,57 @@ describe('V17 · better-sidebar service replacement — inject scope cleanup', (
       dock,
       /const service = shared\.betterSidebarService as /,
       'dock reads the live reference at call time, not a captured one',
+    )
+  })
+})
+
+describe('C1 — composer session latch is released and target-aware (0.2.29)', () => {
+  const clientFile = (name: string) => readFileSync(join(PKG_ROOT, 'src', 'client', name), 'utf8')
+
+  test('onPaste passes the event target to currentSessionId before preventDefault', () => {
+    const src = clientFile('index.ts')
+    const start = src.indexOf('const onPaste = (event')
+    assert.ok(start >= 0, 'onPaste must exist')
+    const handler = src.slice(start, start + 4500)
+    assert.match(
+      handler,
+      /const sessionId = currentSessionId\(target\)/,
+      'the paste handler passes the live target',
+    )
+    assert.match(
+      handler,
+      /if \(sessionId === null\) return/,
+      'no session still passes through natively',
+    )
+    const resolveAt = handler.indexOf('const sessionId = currentSessionId(target)')
+    const preventAt = handler.indexOf('event.preventDefault()', resolveAt)
+    assert.ok(
+      resolveAt >= 0 && preventAt > resolveAt,
+      'the session is resolved BEFORE preventDefault',
+    )
+  })
+
+  test('SidebarHint latch effect returns cleanup calling releaseSlotSession', () => {
+    const src = clientFile('hint.ts')
+    assert.match(
+      src,
+      /import \{ releaseSlotSession \} from '\.\/composer'/,
+      'hint imports the cleanup helper',
+    )
+    const start = src.indexOf('function SidebarHint(props')
+    assert.ok(start >= 0, 'SidebarHint must exist')
+    const bar = src.slice(start, start + 2200)
+    const effectStart = bar.indexOf('React.useEffect')
+    const holderEnd = bar.indexOf('// D1:')
+    assert.ok(
+      effectStart >= 0 && holderEnd > effectStart,
+      'the latch effect must precede the hint effect',
+    )
+    const effect = bar.slice(effectStart, holderEnd)
+    assert.match(
+      effect,
+      /return \(\) => releaseSlotSession\(/,
+      'the latch effect releases only its own session on unmount',
     )
   })
 })

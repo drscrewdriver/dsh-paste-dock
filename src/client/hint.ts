@@ -2,6 +2,7 @@
 // settings-visible state both key off. React components + slot mounting.
 import * as React from 'react'
 import { PACKAGE, shared, type anyCtx } from './shared'
+import { releaseSlotSession } from './composer'
 import { tr } from './i18n'
 import { useLocaleRevision } from './i18n-react'
 
@@ -114,12 +115,16 @@ function SidebarHint(props: unknown) {
   React.useEffect(() => {
     if (offeredSession === undefined || offeredSession === null) return
     shared.slotSessionId = String(offeredSession)
+    const latched = shared.slotSessionId
     // Paired latch: the actions belong to the session they were rendered for,
     // so a session switch cannot leave them addressable by the new one.
     shared.slotInput =
       offeredActions === undefined || offeredActions === null
         ? null
         : { sessionId: shared.slotSessionId, actions: offeredActions }
+    // Hero unmounts the session overlay; without this cleanup the old session
+    // id would survive and route a later Hero paste into the previous project.
+    return () => releaseSlotSession(latched)
   }, [offeredSession, offeredActions])
   // D1: showing it counts as seen. Latched inside an effect, never during
   // render — a render-time write is a side effect and would run twice under

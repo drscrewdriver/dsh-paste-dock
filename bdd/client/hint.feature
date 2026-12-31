@@ -5,7 +5,7 @@
 # @bdd-anchor: offerSidebarHint
 # @bdd-anchor: mountSidebarHint
 # @bdd-anchor: adoptBetterSidebar
-# @bdd-hash: 9e9442f773e6
+# @bdd-hash: bcbd70254a91
 
 Feature: client/hint
   作为本仓维护者
