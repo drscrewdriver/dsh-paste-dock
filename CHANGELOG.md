@@ -1,4 +1,8 @@
-## Unreleased
+## 0.2.30-rc.1 (2026-12-31)
+
+**0.2.30 首个候选（本地安装用，尚未发布）：携带 C1 会话锁存修复与 H1 v3 Workspace getter 修复。**
+
+- 包含 0.2.29-rc.2 的 C1 修复及 privacy-scan 修复；0.2.29-rc.2 仅合并入 main，未打 tag/未发布。
 
 **H1：v3 Workspace 的原型 getter 被对象展开丢失，0.4.x 保存 RPC 的 sessionIds.includes 会抛 TypeError。**
 
