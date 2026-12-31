@@ -1,8 +1,15 @@
+## 0.2.29 (2026-12-31)
+
+**正式版（历史补发）：C1 会话锁存修复 + privacy-scan 合并提交作者豁免；不含 H1（v3 Workspace getter 修复在 0.2.30）。**
+
+- 补发说明：0.2.29 系列曾因 0.2.29-rc.1 在 privacy gate 失败、后续 0.2.30 提前交付而跳过；按用户要求于 2026-12-31 补发 0.2.29-rc.1、0.2.29-rc.2 与正式版 `0.2.29`。npm 使用 `archive-*` 标签，不改变 `rc`/`next`/`latest` 与 `dsh-*` 现有指向。
+- **已知边界**：0.2.29 只含 C1，不含 H1；0.4.x v3 Workspace 的大段粘贴保存可能仍抛 `sessionIds.includes` TypeError，完整适配请使用 0.2.30。
+
 ## 0.2.29-rc.2 (2026-12-31)
 
 **rc.1 发布流程修复：隐私门禁识别 GitHub 生成的 merge commit 作者。**
 
-- `tools/privacy-scan.ts`：`git log` 身份扫描带 `%P` 父提交列；当 committer 为 GitHub 机器身份 GitHub 机器身份 且为真实 merge（≥2 父）时，允许 GitHub 生成的账号公开地址作为 author。人工提交仍必须使用 GitHub noreply，规则不整体放宽。
+- `tools/privacy-scan.ts`：`git log` 身份扫描带 `%P` 父提交列；当 committer 为 GitHub 机器身份 且为真实 merge（≥2 父）时，允许 GitHub 生成的账号公开地址作为 author。人工提交仍必须使用 GitHub noreply，规则不整体放宽。
 - 原因：0.2.29-rc.1 的 tag 已推，但 GitHub Actions 的 privacy gate 在 npm publish 前失败（merge commit author 为账号公开邮箱），npm 上无 0.2.29-rc.1；tag/版本已消耗，不删除/不移动，下一次候选为 0.2.29-rc.2。
 - `tests/release.test.ts` 新增源级守卫，锁定该豁免仅覆盖 GitHub 生成的 merge。
 
