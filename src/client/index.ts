@@ -163,10 +163,10 @@ function apply(ctx: any): void {
       return
     }
 
-    // The session that owns this composer; no session means no workspace to
-    // write into — plain paste. Resolved through the ONE helper, which knows
-    // both lines (0.1.5 list.current, 0.1.7 slot identity).
-    const sessionId = currentSessionId()
+    // The session that owns THIS composer; no session means no workspace to
+    // write into — plain paste. The live target lets new hosts' explicit
+    // data-composer-session identity beat a latch left by a previous session.
+    const sessionId = currentSessionId(target)
     if (sessionId === null) return
 
     // Intercept: the large chunk lands in a file and the composer gets

@@ -2,10 +2,10 @@
 # @bdd-anchor: isComposerTarget
 # @bdd-anchor: insertTextAtCaret
 # @bdd-anchor: needsBoundarySpace
+# @bdd-anchor: releaseSlotSession
+# @bdd-anchor: resolveComposerSession
 # @bdd-anchor: currentSessionId
-# @bdd-anchor: composerInsertion
-# @bdd-anchor: sessionScopeOf
-# @bdd-hash: afb439567455
+# @bdd-hash: dc1202053382
 
 Feature: client/composer
   作为本仓维护者
@@ -14,7 +14,7 @@ Feature: client/composer
 
   Scenario: 【现状】client/composer 的导出面与锚点一致
     Given 源码文件 "src/client/composer.ts" 存在于当前工作树
-    And 其导出面包含 `isComposerTarget`、`insertTextAtCaret`、`needsBoundarySpace`、`currentSessionId`、`composerInsertion`、`sessionScopeOf`
+    And 其导出面包含 `isComposerTarget`、`insertTextAtCaret`、`needsBoundarySpace`、`releaseSlotSession`、`resolveComposerSession`、`currentSessionId`
     When 运行本仓门禁测试（含 bdd-anchors 核对）
     Then 镜像 bdd/client/composer.feature 的锚点与源码导出一一对应
 

@@ -107,19 +107,76 @@ export function needsBoundarySpace(): boolean {
 }
 
 /**
+ * Release the slot latches, but only while they still belong to `sessionId`.
+ * React runs the previous effect's cleanup before the next effect, and an old
+ * composer can unmount after a newer one mounted: compare identities so stale
+ * cleanup can never erase the live session's latches.
+ */
+export function releaseSlotSession(sessionId: string): void {
+  if (shared.slotSessionId === sessionId) shared.slotSessionId = null
+  if (shared.slotInput !== null && shared.slotInput.sessionId === sessionId) {
+    shared.slotInput = null
+  }
+}
+
+/**
+ * Resolve the session that owns one composer target.
+ *
+ * New hosts stamp `data-composer-session` on the composer card — that explicit
+ * identity wins over every fallback. A card without the attribute is only
+ * backed by the old prop latch when the session overlay is actually mounted;
+ * Hero has a card but no overlay, so it blocks the stale latch. Older hosts
+ * without a card keep the legacy `list.getSnapshot().current` selection, then
+ * the slot latch.
+ */
+export function resolveComposerSession(
+  target: unknown,
+  legacyCurrent?: unknown,
+  latched?: string | null,
+): string | null {
+  let card: Element | null = null
+  try {
+    const probe = target as { closest?: (selector: string) => Element | null } | null | undefined
+    if (probe !== null && probe !== undefined && typeof probe.closest === 'function') {
+      card = probe.closest('[data-composer-card]')
+    }
+  } catch {
+    card = null
+  }
+  if (card !== null && card !== undefined) {
+    let explicit: string | null = null
+    try {
+      explicit = card.getAttribute('data-composer-session')
+    } catch {
+      explicit = null
+    }
+    if (typeof explicit === 'string' && explicit !== '') return explicit
+    let hasOverlay = false
+    try {
+      hasOverlay =
+        typeof card.querySelector === 'function' &&
+        card.querySelector('[data-composer-overlay]') !== null
+    } catch {
+      hasOverlay = false
+    }
+    if (!hasOverlay) return null
+  }
+  if (legacyCurrent) return String(legacyCurrent)
+  return latched ?? null
+}
+
+/**
  * The agent session on screen right now, or null when there is none.
  *
- * Two shapes across lines: dsh 0.1.5 rode the selection on the list snapshot
- * (`list.getSnapshot().current`); 0.1.7 moved the selection out of
- * ClientSessions, but every `scope: 'session'` slot component is handed the
- * Session identity as a prop instead — the hint latches it into
- * `shared.slotSessionId`, and the paste path reads THAT here.
+ * New hosts expose the identity on the composer card; older lines either keep
+ * the 0.1.5 selection on the list snapshot or hand the session to the hint
+ * slot, which latches it into shared.slotSessionId. The target is REQUIRED to
+ * let the newer DOM signal win; callers without one retain the old fallback.
  */
-export function currentSessionId(): string | null {
+export function currentSessionId(target?: unknown): string | null {
   const sessions = shared.sessions as any
   const current = sessions?.list?.getSnapshot?.().current
-  if (current) return String(current)
-  return shared.slotSessionId
+  return resolveComposerSession(target, current, shared.slotSessionId)
 }
 
 /**
